@@ -517,12 +517,12 @@ Aviso “Hora extra” quando  Previsto &gt; horas do maior turno ativo</div>
         <div class="tabela"><table>
           <thead><tr><th>Fornecedor</th><th>Papel</th><th>Local dos dados</th><th>Certificações do fornecedor</th></tr></thead>
           <tbody>
-            <tr><td>Supabase Inc.</td><td>Banco de dados e login</td><td>EUA (AWS us-west-2, Oregon)</td><td>SOC 2 Tipo II</td></tr>
+            <tr><td>Supabase Inc.</td><td>Banco de dados e login</td><td>Brasil (AWS sa-east-1, São Paulo)</td><td>SOC 2 Tipo II</td></tr>
             <tr><td>Vercel Inc.</td><td>Hospedagem dos arquivos do app</td><td>Rede global (não guarda dados de produção)</td><td>SOC 2 Tipo II, ISO 27001</td></tr>
           </tbody>
         </table></div>
         <div class="aviso atencao"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
-          <p><b>Banco nos EUA.</b> Hoje o banco está na região us-west-2. O plano é migrar para São Paulo (sa-east-1) ou formalizar a transferência internacional com cláusulas contratuais (LGPD art. 33). Ver <a href="#pendencias">Pendências</a>.</p></div>
+          <p><b>Banco no Brasil.</b> O banco está na região sa-east-1 (São Paulo), o que evita a transferência internacional de dados (LGPD art. 33) para o armazenamento principal.</p></div>
         <p><b>Cópias de segurança:</b> ligar no Supabase os backups com recuperação pontual (PITR) e a proteção contra senhas vazadas, recursos do plano Pro. Item na lista de pendências.</p>
       </section>
 
@@ -680,7 +680,6 @@ Aviso “Hora extra” quando  Previsto &gt; horas do maior turno ativo</div>
           <thead><tr><th>Item</th><th>Depende de</th></tr></thead>
           <tbody>
             <tr><td>Aprovação por escrito do sistema pela TI (5.5)</td><td>TI da Komatsu</td></tr>
-            <tr><td>Migrar o banco para São Paulo ou formalizar a transferência internacional (art. 33)</td><td>Fornecedor + jurídico da Komatsu</td></tr>
             <tr><td>Contrato de operador e DPAs do Supabase e da Vercel (art. 39)</td><td>Fornecedor + jurídico da Komatsu</td></tr>
             <tr><td>Indicar o DPO, os contatos do plano de incidentes e o prazo de atendimento aos titulares</td><td>Komatsu</td></tr>
             <tr><td>Desativar a conta compartilhada da implantação (5.1)</td><td>Administrador do sistema</td></tr>
