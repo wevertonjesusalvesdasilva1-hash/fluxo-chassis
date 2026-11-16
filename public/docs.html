@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>Produção Komatsu · Documentação</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('tema') === 'dark' ? 'dark' : 'light' } catch (e) {}</script>
+<style>
+/* Layout: documentação técnica em três colunas (navegação · conteúdo · nesta página), como um portal de docs. */
+:root {
+  --bg: #ffffff;
+  --bg-soft: #f5f6fa;
+  --fg: #171a2b;
+  --fg-muted: #565b73;
+  --fg-faint: #8a8fa6;
+  --line: #e3e5ee;
+  --accent: #140a9a;        /* azul Komatsu */
+  --accent-soft: #eeedfb;
+  --accent-fg: #ffffff;
+  --ok: #157f3c;  --ok-bg: #e7f6ec;
+  --warn: #9a5b00; --warn-bg: #fdf3e1;
+  --bad: #b42318; --bad-bg: #fdecea;
+  --na: #5d6275;  --na-bg: #eef0f4;
+  --code-bg: #f3f4f8;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --top: 60px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1120; --bg-soft: #161a2d; --fg: #e7e8f2; --fg-muted: #a8acc4; --fg-faint: #767b96; --line: #262a42;
+    --accent: #9d97ff; --accent-soft: #1f1d4a; --accent-fg: #0f1120;
+    --ok: #5fd08a; --ok-bg: #12301f; --warn: #f2b24c; --warn-bg: #33270f; --bad: #ff8a80; --bad-bg: #3a1716; --na: #a8acc4; --na-bg: #1f2338;
+    --code-bg: #171b2f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1120; --bg-soft: #161a2d; --fg: #e7e8f2; --fg-muted: #a8acc4; --fg-faint: #767b96; --line: #262a42;
+  --accent: #9d97ff; --accent-soft: #1f1d4a; --accent-fg: #0f1120;
+  --ok: #5fd08a; --ok-bg: #12301f; --warn: #f2b24c; --warn-bg: #33270f; --bad: #ff8a80; --bad-bg: #3a1716; --na: #a8acc4; --na-bg: #1f2338;
+  --code-bg: #171b2f; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--top) + 16px); }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.65; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code { font-family: var(--font-mono); font-size: .86em; background: var(--code-bg); border: 1px solid var(--line); border-radius: 5px; padding: .08em .35em; }
+
+/* ── barra superior ── */
+.topo { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); border-bottom: 1px solid var(--line);
+  height: var(--top); display: flex; align-items: center; gap: 16px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.marca { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--fg); font-weight: 600; white-space: nowrap; }
+.marca img { width: 30px; height: 30px; border-radius: 7px; flex-shrink: 0; }
+.voltar { font-size: 14px; white-space: nowrap; text-decoration: none; color: var(--fg-muted); }
+.voltar:hover { color: var(--accent); }
+.marca small { font-weight: 400; color: var(--fg-faint); }
+.busca { margin-left: auto; position: relative; width: min(320px, 40vw); }
+.busca input { width: 100%; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--fg);
+  font: inherit; font-size: 14px; padding: 0 56px 0 34px; }
+.busca svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; color: var(--fg-faint); }
+.busca kbd { position: absolute; right: 8px; top: 7px; font-family: var(--font-mono); font-size: 11px; color: var(--fg-faint); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; background: var(--bg); }
+.menu-btn { display: none; height: 36px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 8px; padding: 0 12px; font: inherit; font-size: 14px; cursor: pointer; }
+
+/* ── três colunas ── */
+.casca { display: grid; grid-template-columns: 264px minmax(0, 1fr) 220px; max-width: 1440px; margin: 0 auto; }
+.nav { position: sticky; top: calc(var(--top) + env(safe-area-inset-top, 0px)); height: calc(100vh - var(--top)); overflow-y: auto;
+  border-right: 1px solid var(--line); padding: 24px 16px 40px max(16px, env(safe-area-inset-left, 0px)); }
+.nav h4 { margin: 22px 0 6px 10px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-faint); font-weight: 600; }
+.nav h4:first-child { margin-top: 0; }
+.nav a { display: block; padding: 5px 10px; border-radius: 6px; color: var(--fg-muted); text-decoration: none; font-size: 14px; line-height: 1.45; }
+.nav a:hover { background: var(--bg-soft); color: var(--fg); }
+.nav a.ativo { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav .vazio { padding: 8px 10px; font-size: 13.5px; color: var(--fg-faint); }
+
+main { min-width: 0; padding-block: 40px 96px; padding-left: max(16px, min(56px, 4vw)); padding-right: max(16px, min(56px, 4vw)); }
+.doc { max-width: 760px; }
+.toc { position: sticky; top: calc(var(--top) + env(safe-area-inset-top, 0px)); height: calc(100vh - var(--top)); overflow-y: auto; padding: 40px max(16px, env(safe-area-inset-right, 0px)) 40px 8px; }
+.toc p { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-faint); }
+.toc a { display: block; padding: 3px 0 3px 12px; border-left: 2px solid var(--line); color: var(--fg-muted); text-decoration: none; font-size: 13px; line-height: 1.4; }
+.toc a.ativo { border-color: var(--accent); color: var(--accent); }
+
+/* ── conteúdo ── */
+.migalha { font-size: 13px; color: var(--fg-faint); margin: 0 0 6px; }
+section.pagina { padding-top: 8px; margin-bottom: 64px; }
+section.pagina + section.pagina { border-top: 1px solid var(--line); padding-top: 48px; }
+h1 { font-size: 2.15rem; line-height: 1.2; letter-spacing: -.02em; margin: 0 0 12px; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 1.6rem; line-height: 1.25; letter-spacing: -.015em; margin: 0 0 10px; font-weight: 700; text-wrap: balance; }
+h3 { font-size: 1.12rem; margin: 32px 0 8px; font-weight: 600; text-wrap: balance; }
+.lead { font-size: 1.08rem; color: var(--fg-muted); margin: 0 0 24px; }
+p, ul, ol { margin: 0 0 14px; }
+li { margin-bottom: 4px; }
+li::marker { color: var(--fg-faint); }
+.ancora { color: inherit; text-decoration: none; }
+.ancora:hover::after { content: " #"; color: var(--fg-faint); font-weight: 400; }
+
+.aviso { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; border-radius: 10px; padding: 12px 14px; margin: 18px 0; font-size: 14.5px; border: 1px solid; }
+.aviso svg { width: 18px; height: 18px; margin-top: 3px; }
+.aviso p:last-child { margin: 0; }
+.aviso.info { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 25%, transparent); }
+.aviso.info svg { color: var(--accent); }
+.aviso.atencao { background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.aviso.atencao svg { color: var(--warn); }
+.aviso.ok { background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.aviso.ok svg { color: var(--ok); }
+
+.cartoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 20px 0 8px; }
+.cartao { display: block; border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; text-decoration: none; color: var(--fg); background: var(--bg); }
+.cartao:hover { border-color: var(--accent); }
+.cartao b { display: block; font-weight: 600; margin-bottom: 2px; }
+.cartao span { font-size: 14px; color: var(--fg-muted); line-height: 1.5; }
+
+.tabela { overflow-x: auto; margin: 16px 0 22px; border: 1px solid var(--line); border-radius: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.5; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { background: var(--bg-soft); font-weight: 600; font-size: 12.5px; letter-spacing: .02em; color: var(--fg-muted); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.selo { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.selo::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.selo.ok { color: var(--ok); background: var(--ok-bg); }
+.selo.parcial { color: var(--warn); background: var(--warn-bg); }
+.selo.pendente { color: var(--bad); background: var(--bad-bg); }
+.selo.na { color: var(--na); background: var(--na-bg); }
+
+.passos { list-style: none; padding: 0; counter-reset: p; }
+.passos li { position: relative; padding-left: 40px; margin-bottom: 14px; counter-increment: p; }
+.passos li::before { content: counter(p); position: absolute; left: 0; top: 1px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+  font-size: 13px; font-weight: 700; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+
+.diagrama { display: flex; align-items: center; gap: 14px; background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 16px 0 22px; overflow-x: auto; font-size: 13.5px; }
+.diagrama .setas { display: grid; gap: 14px; }
+.diagrama .ramo { display: flex; align-items: center; gap: 10px; }
+.diagrama .pilha { display: grid; gap: 8px; }
+.diagrama .caixa { border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 8px 12px; font-weight: 600; white-space: nowrap; }
+.diagrama .caixa.forte { border-color: var(--accent); color: var(--accent); }
+.diagrama .caixa small { display: block; font-weight: 400; color: var(--fg-muted); font-size: 12px; }
+.diagrama .seta { color: var(--fg-faint); font-size: 12px; white-space: nowrap; }
+.diagrama .seta i { font-style: normal; }
+.x-mermaid { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; text-align: center; margin: 16px 0 22px; }
+.quadro { background: var(--code-bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; margin: 14px 0 20px; white-space: pre; }
+
+details { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 8px; }
+summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "+"; color: var(--fg-faint); font-weight: 400; font-size: 18px; line-height: 1; }
+details[open] summary::after { content: "–"; }
+details > div { padding: 0 16px 6px; color: var(--fg-muted); font-size: 14.5px; }
+
+.rodape-doc { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 18px; font-size: 13px; color: var(--fg-faint); }
+
+/* ── responsivo ── */
+@media (max-width: 1180px) { .casca { grid-template-columns: 248px minmax(0, 1fr); } .toc { display: none; } }
+@media (max-width: 860px) {
+  .casca { display: block; }
+  .menu-btn { display: inline-flex; align-items: center; }
+  .busca { width: auto; flex: 1; min-width: 0; }
+  .busca kbd { display: none; }
+  .busca input { padding-right: 10px; }
+  .marca small { display: none; }
+  .nav { display: none; position: fixed; inset: calc(var(--top) + env(safe-area-inset-top, 0px)) 0 0 0; height: auto; z-index: 15; background: var(--bg); border-right: 0;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px)); }
+  body.menu-aberto .nav { display: block; }
+  h1 { font-size: 1.75rem; }
+}
+@media (max-width: 640px) { .cartoes { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .marca span.nome { display: none; } }
+
+/* ── tablet e celular ── */
+body.menu-aberto { overflow: hidden; }
+.nav .voltar-nav { display: none; }
+@media (max-width: 860px) {
+  .topo { gap: 10px; }
+  .voltar { display: none; }
+  .nav .voltar-nav { display: block; margin-top: 22px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--accent); font-weight: 600; }
+  main { padding-block: 28px 72px; }
+  .doc { max-width: 720px; margin: 0 auto; }
+  .diagrama { flex-direction: column; align-items: stretch; }
+  .diagrama .ramo { flex-direction: column; align-items: stretch; gap: 6px; }
+  .diagrama .seta { text-align: center; }
+  .diagrama .seta i { display: inline-block; transform: rotate(90deg); font-style: normal; }
+  .diagrama .caixa { white-space: normal; text-align: center; }
+  .diagrama .setas { gap: 18px; }
+}
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  h1 { font-size: 1.55rem; }
+  h2 { font-size: 1.35rem; }
+  .lead { font-size: 1rem; }
+  section.pagina { margin-bottom: 44px; }
+  section.pagina + section.pagina { padding-top: 36px; }
+  .quadro { white-space: pre-wrap; font-size: 12.5px; }
+  /* tabelas viram fichas: cada linha um bloco, com o nome da coluna ao lado do valor */
+  .tabela { border: 0; overflow: visible; }
+  .tabela table, .tabela tbody, .tabela tr, .tabela td, .tabela th { display: block; width: 100%; }
+  .tabela thead { display: none; }
+  .tabela tr { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; margin-bottom: 10px; background: var(--bg); }
+  .tabela td, .tabela tbody th { border: 0; padding: 5px 0; white-space: normal; }
+  .tabela td[data-rotulo]::before { content: attr(data-rotulo); display: block; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-faint); }
+  .tabela td:first-child { font-weight: 600; }
+  .tabela td:first-child[data-rotulo]::before { display: none; }
+  .tabela tbody th { background: none; color: var(--fg-faint); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; padding-bottom: 0; }
+  .tabela tbody th + td { font-weight: 400; }
+  details > div { padding: 0 14px 4px; }
+  summary { padding: 12px 14px; }
+}
+</style>
+</head>
+<body>
+
+<header class="topo">
+  <a class="marca" href="#visao-geral" aria-label="Produção Komatsu: início da documentação">
+    <img src="/komatsu-icone.svg" alt="" width="30" height="30">
+    <span class="nome">Produção <small>· Documentação</small></span>
+  </a>
+  <label class="busca" for="busca">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="busca" type="search" placeholder="Buscar na documentação" autocomplete="off" aria-label="Buscar na documentação">
+    <kbd>Ctrl K</kbd>
+  </label>
+  <a class="voltar" href="/">Abrir o sistema →</a>
+  <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
+</header>
+
+<div class="casca">
+  <nav class="nav" id="nav" aria-label="Seções da documentação">
+    <h4>Primeiros passos</h4>
+    <a href="#visao-geral">Visão geral</a>
+    <a href="#arquitetura">Arquitetura</a>
+    <a href="#tecnologias">Tecnologias</a>
+    <h4>O sistema</h4>
+    <a href="#funcionalidades">Telas e funcionalidades</a>
+    <a href="#regras">Regras de programação</a>
+    <a href="#perfis">Perfis de acesso</a>
+    <a href="#dados">Modelo de dados</a>
+    <h4>Segurança</h4>
+    <a href="#autenticacao">Login, senha e duas etapas</a>
+    <a href="#autorizacao">Controle de acesso no banco</a>
+    <a href="#auditoria">Auditoria e alertas</a>
+    <a href="#protecao">Proteção da aplicação</a>
+    <a href="#infraestrutura">Infraestrutura e fornecedores</a>
+    <h4>LGPD</h4>
+    <a href="#lgpd-dados">Dados pessoais tratados</a>
+    <a href="#lgpd-base">Finalidade e base legal</a>
+    <a href="#lgpd-retencao">Retenção e eliminação</a>
+    <a href="#lgpd-direitos">Direitos dos titulares</a>
+    <a href="#incidentes">Resposta a incidentes</a>
+    <h4>Governança</h4>
+    <a href="#mudancas">Gestão de mudanças</a>
+    <a href="#conformidade">Matriz de conformidade</a>
+    <a href="#pendencias">Pendências</a>
+    <a href="#faq">Perguntas frequentes</a>
+    <p class="vazio" id="nav-vazio" hidden>Nada encontrado.</p>
+    <a class="voltar-nav" href="/">Abrir o sistema →</a>
+  </nav>
+
+  <main id="conteudo">
+    <div class="doc">
+
+      <!-- ───────── VISÃO GERAL ───────── -->
+      <section class="pagina" id="visao-geral" data-busca="inicio visao geral o que e planilha">
+        <p class="migalha">Primeiros passos</p>
+        <h1>Produção · Controle de produção de chassis</h1>
+        <p class="lead">Sistema web que substitui a planilha de plano de produção dos chassis (processos e peças). Mostra em que etapa está cada série, o que está atrasado, quem responde por cada etapa e quanto tempo falta, com controle de acesso e trilha de auditoria alinhados à Política de Segurança da Informação da Komatsu (LGPD-P-PO-0001).</p>
+        <p>Esta documentação responde às dúvidas técnicas, de segurança e de LGPD da Komatsu. Ela descreve o sistema como está em <b>14/10/2026</b> e lista abertamente o que ainda está pendente.</p>
+        <div class="cartoes">
+          <a class="cartao" href="#arquitetura"><b>Arquitetura</b><span>Como o app, o login e o banco de dados se conectam.</span></a>
+          <a class="cartao" href="#autorizacao"><b>Segurança</b><span>Perfis, duas etapas, sessão e regras aplicadas dentro do banco.</span></a>
+          <a class="cartao" href="#lgpd-dados"><b>LGPD</b><span>Quais dados pessoais existem, por quê, onde ficam e por quanto tempo.</span></a>
+          <a class="cartao" href="#conformidade"><b>Conformidade</b><span>Cada item da política LGPD-P-PO-0001 e a situação atual.</span></a>
+        </div>
+        <h3>Em resumo</h3>
+        <ul>
+          <li><b>Quem usa:</b> líderes e equipe de planejamento e produção da Komatsu. Cada pessoa tem conta própria; não existe cadastro aberto.</li>
+          <li><b>O que guarda:</b> dados de produção (séries, modelos, etapas, datas) e os dados mínimos de quem usa (nome, e-mail, perfil). Não há CPF, telefone, endereço nem dado sensível.</li>
+          <li><b>Onde roda:</b> aplicação na Vercel; banco de dados e login no Supabase (PostgreSQL gerenciado).</li>
+          <li><b>Como protege:</b> o banco recusa por padrão qualquer leitura ou gravação. Cada pedido só passa se a conta está ativa, tem o perfil certo e, quando exigido, passou pela verificação em duas etapas.</li>
+        </ul>
+        <div class="aviso info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <p>Endereço do sistema: <code>fluxo-chassis.vercel.app</code>; esta documentação fica em <code>/docs</code>. O site não aparece em buscadores e só mostra a tela de login e o aviso de privacidade para quem não está logado.</p></div>
+      </section>
+
+      <!-- ───────── ARQUITETURA ───────── -->
+      <section class="pagina" id="arquitetura" data-busca="arquitetura diagrama servidor api fluxo">
+        <p class="migalha">Primeiros passos</p>
+        <h2><a class="ancora" href="#arquitetura">Arquitetura</a></h2>
+        <p class="lead">Um aplicativo web estático conversa direto com a API do banco. Não existe servidor próprio no meio: toda regra de acesso fica dentro do banco de dados.</p>
+<div class="diagrama" role="img" aria-label="O navegador baixa o app da Vercel e conversa com a API do Supabase, que passa pelo login e pelo PostgreSQL com regras de acesso; uma rotina diária roda no banco.">
+  <div class="caixa">Navegador do usuário</div>
+  <div class="setas">
+    <div class="ramo"><span class="seta">HTTPS <i>→</i></span><div class="caixa">Vercel<small>arquivos do app (HTML, JS, CSS)</small></div></div>
+    <div class="ramo"><span class="seta">HTTPS + token <i>→</i></span><div class="caixa forte">Supabase API</div><span class="seta"><i>→</i></span>
+      <div class="pilha"><div class="caixa">Login<small>senha + Google Authenticator</small></div><div class="caixa forte">PostgreSQL<small>regras de acesso por perfil (RLS) · rotina diária (pg_cron)</small></div></div></div>
+  </div>
+</div>
+        <ol class="passos">
+          <li><b>A Vercel entrega só os arquivos do app.</b> Ela não guarda nem processa dados de produção ou de pessoas.</li>
+          <li><b>O login é feito no Supabase Auth.</b> Depois da senha, o usuário confirma o código do Google Authenticator (quando exigido) e recebe um token de sessão assinado.</li>
+          <li><b>Cada leitura ou gravação vai do navegador para a API do banco com esse token.</b> O PostgreSQL identifica a pessoa pelo token e aplica as regras de acesso (Row Level Security) em cada tabela.</li>
+          <li><b>Ações sensíveis passam por funções do banco</b> (criar usuário, trocar senha, redefinir duas etapas, expirar senhas). Elas validam o perfil de quem chama e registram tudo na auditoria.</li>
+          <li><b>Uma rotina diária</b> desativa contas sem acesso há 90 dias, arquiva as de 120 dias e apaga registros de auditoria vencidos.</li>
+        </ol>
+        <div class="aviso info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <p><b>Sobre a chave pública no navegador:</b> o app carrega a chave pública (<i>publishable key</i>) do Supabase, como todo app desse tipo. Ela sozinha não lê nem grava nada: sem uma sessão válida de uma conta ativa, o banco devolve vazio ou recusa. A chave de serviço, que ignora as regras, nunca sai do painel do Supabase.</p></div>
+      </section>
+
+      <!-- ───────── TECNOLOGIAS ───────── -->
+      <section class="pagina" id="tecnologias" data-busca="tecnologias stack react typescript vite tailwind supabase postgres vercel versoes">
+        <p class="migalha">Primeiros passos</p>
+        <h2><a class="ancora" href="#tecnologias">Tecnologias</a></h2>
+        <p class="lead">Ferramentas de mercado, de código aberto ou com ampla adoção, sem componentes proprietários do fornecedor.</p>
+        <div class="tabela"><table>
+          <thead><tr><th>Camada</th><th>Tecnologia</th><th>Uso</th></tr></thead>
+          <tbody>
+            <tr><td>Interface</td><td>React 19 + TypeScript</td><td>Telas do app, com tipagem estática</td></tr>
+            <tr><td>Build</td><td>Vite 8</td><td>Gera os arquivos estáticos publicados</td></tr>
+            <tr><td>Estilo</td><td>Tailwind CSS 4, Radix UI, Lucide</td><td>Layout, componentes acessíveis e ícones</td></tr>
+            <tr><td>Dados no app</td><td>TanStack Query 5, React Router 7</td><td>Cache e atualização dos dados; navegação entre telas</td></tr>
+            <tr><td>Banco de dados</td><td>PostgreSQL (Supabase)</td><td>Dados de produção, perfis, auditoria e regras de acesso (RLS)</td></tr>
+            <tr><td>Login</td><td>Supabase Auth</td><td>Senha (hash bcrypt), código TOTP do Google Authenticator, tokens de sessão</td></tr>
+            <tr><td>Rotinas</td><td>pg_cron</td><td>Rotina diária de segurança dentro do banco</td></tr>
+            <tr><td>Hospedagem</td><td>Vercel</td><td>Publicação do app com HTTPS e cabeçalhos de segurança</td></tr>
+            <tr><td>Controle de versão</td><td>Git (repositório privado)</td><td>Histórico de todas as mudanças do app e da estrutura do banco</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- ───────── FUNCIONALIDADES ───────── -->
+      <section class="pagina" id="funcionalidades" data-busca="telas funcionalidades producao planejamento atrasos indicadores programa series configuracoes">
+        <p class="migalha">O sistema</p>
+        <h2><a class="ancora" href="#funcionalidades">Telas e funcionalidades</a></h2>
+        <div class="tabela"><table>
+          <thead><tr><th>Tela</th><th>Para que serve</th></tr></thead>
+          <tbody>
+            <tr><td><b>Produção</b></td><td>Tela principal. Cada série aparece com suas etapas em caixinhas: verde (entregue), azul (pode fazer), vermelha (atrasada), tracejada (aguardando a anterior). Um toque marca a etapa como entregue. Filtros por conjunto, máquina (modelo) e dia; abas Em andamento, Com atraso e Concluídas. Mostra o <b>previsto</b> em horas de cada série e avisa quando vai precisar de <b>hora extra</b>.</td></tr>
+            <tr><td><b>Planejamento</b></td><td>Grade do conjunto: o líder define o início (start) da primeira série do dia e o sistema calcula o plano das etapas seguintes. Permite replanejar.</td></tr>
+            <tr><td><b>Atrasos</b></td><td>Lista das etapas vencidas e dos motivos informados.</td></tr>
+            <tr><td><b>Indicadores</b></td><td>Resumo para a gestão: processos vencidos por responsável e por conjunto, os mais urgentes, pendências abertas e LINE ON dos próximos 7 dias.</td></tr>
+            <tr><td><b>Programa de séries</b></td><td>Cadastro das séries, com importação da planilha de programação.</td></tr>
+            <tr><td><b>Configurações</b></td><td>Fluxo do processo (etapas, operadores por turno, tempo padrão), Turnos (entrada, saída e almoço), Responsáveis, Minha conta, Aparência. Só para administradores: Usuários, Auditoria e Segurança.</td></tr>
+          </tbody>
+        </table></div>
+        <p>Os filtros escolhidos na Produção (conjunto, dia e máquina) valem nas outras telas, e o dia sempre começa em hoje.</p>
+      </section>
+
+      <!-- ───────── REGRAS ───────── -->
+      <section class="pagina" id="regras" data-busca="regras programacao plano cascata atraso motivo turno hora extra tempo padrao previsto">
+        <p class="migalha">O sistema</p>
+        <h2><a class="ancora" href="#regras">Regras de programação</a></h2>
+        <p class="lead">As mesmas regras da aba “Como funciona” da planilha, agora calculadas pelo sistema.</p>
+        <h3>Plano das etapas</h3>
+        <ul>
+          <li>Peças chegam a qualquer momento e não esperam nada; o plano delas é o digitado.</li>
+          <li>Cada processo começa quando o anterior termina (plano do anterior + tempo padrão dele), e nunca antes da última peça que vem antes dele no fluxo.</li>
+          <li>O tempo padrão vem do par modelo + processo; se não houver, usa o tempo padrão do processo.</li>
+          <li>Séries do mesmo conjunto e do mesmo dia passam pelos processos em fila, por prioridade: a de baixo só começa um processo quando a de cima termina.</li>
+          <li>Se o líder corrige um plano à mão, as etapas seguintes recalculam a partir dele. Sem start digitado não há plano.</li>
+        </ul>
+        <h3>Atraso e motivo</h3>
+        <ul>
+          <li>Uma etapa está atrasada quando passou do horário planejado (ou do dia da série) sem ser entregue. Minutos contam.</li>
+          <li>O motivo do atraso é pedido <b>uma vez, na última etapa da série</b>, e só se alguma etapa atrasou. A janela mostra quais etapas atrasaram, com prazo e horário de entrega.</li>
+        </ul>
+        <h3>Previsto e hora extra</h3>
+        <div class="quadro">Previsto da série  = soma do tempo padrão dos processos
+Horas de um turno  = saída − entrada − almoço          (ex.: 06:00–15:00, almoço 11–12 → 8h)
+Aviso “Hora extra” quando  Previsto &gt; horas do maior turno ativo</div>
+        <p>Os turnos são definidos em Configurações › Turnos. O almoço não conta como trabalho.</p>
+      </section>
+
+      <!-- ───────── PERFIS ───────── -->
+      <section class="pagina" id="perfis" data-busca="perfis papeis administrador lider leitura permissao funcao">
+        <p class="migalha">O sistema</p>
+        <h2><a class="ancora" href="#perfis">Perfis de acesso</a></h2>
+        <p class="lead">Cada conta tem um perfil. O perfil é verificado no banco em cada pedido; esconder um botão na tela é só conforto visual.</p>
+        <div class="tabela"><table>
+          <thead><tr><th>Ação</th><th>Leitura</th><th>Líder</th><th>Administrador</th></tr></thead>
+          <tbody>
+            <tr><td>Ver produção, planejamento e indicadores</td><td>Sim</td><td>Sim</td><td>Sim</td></tr>
+            <tr><td>Marcar etapas, planejar, cadastrar séries, editar fluxo e turnos</td><td>Não</td><td>Sim</td><td>Sim</td></tr>
+            <tr><td>Criar, alterar e desativar usuários</td><td>Não</td><td>Não</td><td>Sim</td></tr>
+            <tr><td>Ver auditoria, alertas e configurações de segurança</td><td>Não</td><td>Não</td><td>Sim</td></tr>
+            <tr><td>Trocar a própria senha e cuidar das duas etapas</td><td>Sim</td><td>Sim</td><td>Sim</td></tr>
+          </tbody>
+        </table></div>
+        <p>Quando uma conta vira administradora, o sistema gera um alerta para os demais administradores.</p>
+      </section>
+
+      <!-- ───────── MODELO DE DADOS ───────── -->
+      <section class="pagina" id="dados" data-busca="modelo de dados tabelas banco schema">
+        <p class="migalha">O sistema</p>
+        <h2><a class="ancora" href="#dados">Modelo de dados</a></h2>
+        <div class="tabela"><table>
+          <thead><tr><th>Tabela</th><th>Conteúdo</th><th>Dado pessoal?</th></tr></thead>
+          <tbody>
+            <tr><td><code>familias</code></td><td>Conjuntos (T.FRAME, MAIN FRAME…)</td><td>Não</td></tr>
+            <tr><td><code>etapas</code></td><td>Fluxo de cada conjunto: peças e processos, ordem, tempo padrão, operadores por turno</td><td>Nome do responsável da etapa</td></tr>
+            <tr><td><code>series</code>, <code>ordens</code></td><td>Séries, modelo, LINE ON, prioridade, start e replanejamentos</td><td>Nome do líder, se informado</td></tr>
+            <tr><td><code>apontamentos</code></td><td>Plano e entrega de cada etapa de cada série; observação e motivo de atraso</td><td>Autor e horário (via auditoria)</td></tr>
+            <tr><td><code>tempos_padrao</code></td><td>Tempo padrão por modelo e processo</td><td>Não</td></tr>
+            <tr><td><code>responsaveis</code></td><td>Lista de responsáveis</td><td>Nomes</td></tr>
+            <tr><td><code>perfis</code></td><td>Nome, perfil, situação da conta, último acesso, validade da senha</td><td>Sim</td></tr>
+            <tr><td><code>senha_historico</code></td><td>Hash das últimas senhas (nunca a senha)</td><td>Sim (hash)</td></tr>
+            <tr><td><code>auditoria</code></td><td>Trilha de segurança e de alterações</td><td>Sim</td></tr>
+            <tr><td><code>alertas</code>, <code>revisoes</code></td><td>Alertas de segurança e revisões periódicas registradas</td><td>E-mail no alerta</td></tr>
+            <tr><td><code>dispositivos</code>, <code>sessoes_confiaveis</code></td><td>Navegadores marcados como confiáveis</td><td>IP, navegador</td></tr>
+            <tr><td><code>config_seguranca</code></td><td>Parâmetros de segurança (prazos, exigir duas etapas)</td><td>Não</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- ───────── AUTENTICAÇÃO ───────── -->
+      <section class="pagina" id="autenticacao" data-busca="login senha duas etapas 2fa mfa google authenticator sessao inatividade dispositivo confiavel">
+        <p class="migalha">Segurança</p>
+        <h2><a class="ancora" href="#autenticacao">Login, senha e duas etapas</a></h2>
+        <h3>Contas</h3>
+        <ul>
+          <li>O cadastro aberto é bloqueado no banco. Só um administrador cria contas, pelo app.</li>
+          <li>A conta nasce com senha temporária gerada pelo sistema, e a troca é obrigatória no primeiro acesso.</li>
+          <li>Desativar uma conta derruba as sessões abertas na hora.</li>
+        </ul>
+        <h3>Regras de senha</h3>
+        <div class="tabela"><table>
+          <thead><tr><th>Regra</th><th>Valor</th></tr></thead>
+          <tbody>
+            <tr><td>Tamanho mínimo</td><td class="num">8 caracteres</td></tr>
+            <tr><td>Complexidade</td><td>3 de 4 tipos (maiúscula, minúscula, número, símbolo); sem espaços; sem o nome ou e-mail; sem sequências óbvias</td></tr>
+            <tr><td>Validade</td><td class="num">30 dias</td></tr>
+            <tr><td>Histórico</td><td>Não repete as 12 últimas nem uma parecida com a anterior</td></tr>
+            <tr><td>Armazenamento</td><td>Só hash bcrypt; ninguém, nem o administrador, vê a senha</td></tr>
+            <tr><td>Recuperação</td><td>O administrador gera nova senha temporária. Os atalhos de troca do Supabase são bloqueados no banco, para nenhuma troca pular as regras.</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Verificação em duas etapas</h3>
+        <ul>
+          <li>Código de 6 dígitos do Google Authenticator (TOTP), obrigatório para contas novas. O administrador pode exigir de todas as contas em Configurações › Segurança.</li>
+          <li>A exigência é aplicada pelo banco: uma sessão que não passou pelo código não lê nem grava dados.</li>
+          <li><b>Dispositivo confiável:</b> após o código, a pessoa pode dispensá-lo por até 30 dias no mesmo navegador e no mesmo IP. Mudou o navegador, a máquina ou a rede, o código volta a ser pedido. A pessoa e o administrador podem revogar a qualquer momento; redefinir as duas etapas ou expirar senhas revoga todos.</li>
+        </ul>
+        <h3>Sessão e inatividade</h3>
+        <ul>
+          <li>Sessão encerrada após <b>10 minutos</b> sem uso.</li>
+          <li>Conta sem acesso há <b>90 dias</b> é desativada automaticamente; aos <b>120 dias</b> é arquivada e pode ser anonimizada.</li>
+        </ul>
+      </section>
+
+      <!-- ───────── AUTORIZAÇÃO ───────── -->
+      <section class="pagina" id="autorizacao" data-busca="controle de acesso rls row level security banco negado por padrao funcoes">
+        <p class="migalha">Segurança</p>
+        <h2><a class="ancora" href="#autorizacao">Controle de acesso no banco</a></h2>
+        <p class="lead">A regra de quem pode o quê está no PostgreSQL, não no navegador. Mesmo quem chamar a API direto, fora do app, esbarra nas mesmas regras.</p>
+        <ul>
+          <li><b>Negado por padrão:</b> todas as tabelas têm Row Level Security. Sem conta ativa e perfil válido, nada é lido.</li>
+          <li><b>Leitura</b> para qualquer perfil ativo; <b>gravação</b> só para líder e administrador.</li>
+          <li><b>Tabelas de segurança</b> (perfis, histórico de senhas, auditoria) não aceitam gravação direta: só mudam pelas funções do banco, que conferem o perfil de quem chama e registram a ação.</li>
+          <li>Essas funções rodam com caminho de busca fixo (<code>search_path</code> vazio), o que evita sequestro de função. As funções internas não podem ser chamadas pela API.</li>
+          <li>A auditoria não aceita alteração nem exclusão, nem pelo administrador.</li>
+        </ul>
+      </section>
+
+      <!-- ───────── AUDITORIA ───────── -->
+      <section class="pagina" id="auditoria" data-busca="auditoria logs trilha alertas monitoramento exportacao">
+        <p class="migalha">Segurança</p>
+        <h2><a class="ancora" href="#auditoria">Auditoria e alertas</a></h2>
+        <h3>O que fica registrado</h3>
+        <ul>
+          <li>Logins, saídas e falhas de login (com o e-mail digitado).</li>
+          <li>Trocas de senha, criação e alteração de contas e perfis, redefinição das duas etapas.</li>
+          <li>Toda alteração de dados de produção, com quem, quando e o valor antes e depois (só os campos que mudaram).</li>
+          <li>Exportações de dados.</li>
+        </ul>
+        <p>A trilha é guardada por <b>365 dias</b> (configurável, mínimo de 180) e apagada automaticamente depois. O administrador pode baixar uma cópia para guardar fora do sistema.</p>
+        <h3>Alertas</h3>
+        <div class="tabela"><table>
+          <thead><tr><th>Situação</th><th>Alerta</th></tr></thead>
+          <tbody>
+            <tr><td>5 logins recusados do mesmo e-mail em 15 minutos</td><td>Possível tentativa de invasão</td></tr>
+            <tr><td>Uma conta passa a ser administradora</td><td>Novo administrador</td></tr>
+            <tr><td>Duas etapas redefinidas</td><td>2FA redefinido</td></tr>
+            <tr><td>Senhas de todos expiradas</td><td>Incidente registrado</td></tr>
+          </tbody>
+        </table></div>
+        <p>Os alertas aparecem no menu do administrador dentro do app. Ainda não há envio por e-mail ou SMS.</p>
+      </section>
+
+      <!-- ───────── PROTEÇÃO ───────── -->
+      <section class="pagina" id="protecao" data-busca="protecao https cabecalhos csp hsts headers confidencial exportacao buscadores">
+        <p class="migalha">Segurança</p>
+        <h2><a class="ancora" href="#protecao">Proteção da aplicação</a></h2>
+        <div class="tabela"><table>
+          <thead><tr><th>Medida</th><th>Configuração</th></tr></thead>
+          <tbody>
+            <tr><td>HTTPS obrigatório</td><td><code>Strict-Transport-Security: max-age=63072000; includeSubDomains; preload</code></td></tr>
+            <tr><td>Origem de scripts e conexões</td><td><code>Content-Security-Policy</code>: só o próprio site e o Supabase; sem plugins; sem formulários para fora</td></tr>
+            <tr><td>Não pode ser embutido em outro site</td><td><code>X-Frame-Options: DENY</code> e <code>frame-ancestors 'none'</code></td></tr>
+            <tr><td>Fora dos buscadores</td><td><code>X-Robots-Tag: noindex, nofollow</code></td></tr>
+            <tr><td>Câmera, microfone e localização</td><td>Desligados por <code>Permissions-Policy</code></td></tr>
+            <tr><td>Outros</td><td><code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code></td></tr>
+          </tbody>
+        </table></div>
+        <ul>
+          <li>Os dados de produção são tratados como <b>Confidencial</b>: o app mostra “Confidencial · uso interno” e todo arquivo exportado sai marcado.</li>
+          <li>Dependências verificadas com <code>npm audit</code> (sem vulnerabilidades conhecidas em 06/10/2026) e revisão mensal registrada em Configurações › Segurança.</li>
+        </ul>
+      </section>
+
+      <!-- ───────── INFRAESTRUTURA ───────── -->
+      <section class="pagina" id="infraestrutura" data-busca="infraestrutura fornecedores supabase vercel regiao eua backup disponibilidade">
+        <p class="migalha">Segurança</p>
+        <h2><a class="ancora" href="#infraestrutura">Infraestrutura e fornecedores</a></h2>
+        <div class="tabela"><table>
+          <thead><tr><th>Fornecedor</th><th>Papel</th><th>Local dos dados</th><th>Certificações do fornecedor</th></tr></thead>
+          <tbody>
+            <tr><td>Supabase Inc.</td><td>Banco de dados e login</td><td>EUA (AWS us-west-2, Oregon)</td><td>SOC 2 Tipo II</td></tr>
+            <tr><td>Vercel Inc.</td><td>Hospedagem dos arquivos do app</td><td>Rede global (não guarda dados de produção)</td><td>SOC 2 Tipo II, ISO 27001</td></tr>
+          </tbody>
+        </table></div>
+        <div class="aviso atencao"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+          <p><b>Banco nos EUA.</b> Hoje o banco está na região us-west-2. O plano é migrar para São Paulo (sa-east-1) ou formalizar a transferência internacional com cláusulas contratuais (LGPD art. 33). Ver <a href="#pendencias">Pendências</a>.</p></div>
+        <p><b>Cópias de segurança:</b> ligar no Supabase os backups com recuperação pontual (PITR) e a proteção contra senhas vazadas, recursos do plano Pro. Item na lista de pendências.</p>
+      </section>
+
+      <!-- ───────── LGPD: DADOS ───────── -->
+      <section class="pagina" id="lgpd-dados" data-busca="lgpd dados pessoais tratados titulares">
+        <p class="migalha">LGPD</p>
+        <h2><a class="ancora" href="#lgpd-dados">Dados pessoais tratados</a></h2>
+        <p class="lead">O sistema guarda o mínimo de dados pessoais necessário para login, controle de acesso e rastreio da produção.</p>
+        <div class="tabela"><table>
+          <thead><tr><th>Dado</th><th>Para quê</th><th>Retenção</th></tr></thead>
+          <tbody>
+            <tr><td>Nome, e-mail, perfil</td><td>Login e controle de acesso</td><td>Enquanto a conta existir; desativada aos 90 dias sem acesso, arquivada aos 120 e anonimizável</td></tr>
+            <tr><td>Senha e últimas senhas (hash)</td><td>Login e regra de não repetir</td><td>Enquanto a conta existir</td></tr>
+            <tr><td>Segredo do Google Authenticator</td><td>Verificação em duas etapas</td><td>Até ser redefinido ou a conta anonimizada</td></tr>
+            <tr><td>Nomes de líderes e responsáveis</td><td>Saber quem responde por cada etapa</td><td>Enquanto o histórico de produção for necessário</td></tr>
+            <tr><td>Autor e horário de cada apontamento</td><td>Rastrear a produção</td><td>Idem</td></tr>
+            <tr><td>Trilha de segurança (inclui o e-mail digitado em logins recusados)</td><td>Política 16.6</td><td class="num">365 dias</td></tr>
+            <tr><td>Dispositivo confiável (navegador, IP)</td><td>Dispensar o código de duas etapas</td><td>Até 30 dias</td></tr>
+          </tbody>
+        </table></div>
+        <p>Não há dados sensíveis (art. 5º, II), dados de crianças, CPF, telefone ou endereço. O aviso de privacidade orienta a não escrever dados pessoais nos campos livres (observação, motivo).</p>
+      </section>
+
+      <!-- ───────── LGPD: BASE ───────── -->
+      <section class="pagina" id="lgpd-base" data-busca="finalidade base legal controladora operadora suboperador">
+        <p class="migalha">LGPD</p>
+        <h2><a class="ancora" href="#lgpd-base">Finalidade e base legal</a></h2>
+        <div class="tabela"><table>
+          <tbody>
+            <tr><th>Controladora</th><td>Komatsu do Brasil Ltda.</td></tr>
+            <tr><th>Operadora</th><td>Fornecedor que desenvolve e mantém o sistema</td></tr>
+            <tr><th>Suboperadores</th><td>Supabase Inc. (banco e login) e Vercel Inc. (hospedagem)</td></tr>
+            <tr><th>Finalidade</th><td>Planejar e acompanhar a produção dos chassis; controlar o acesso e manter a trilha de segurança exigida pela política LGPD-P-PO-0001</td></tr>
+            <tr><th>Base legal</th><td>Execução do contrato de trabalho (art. 7º, V) e legítimo interesse na organização da produção e na segurança da informação (art. 7º, IX)</td></tr>
+            <tr><th>Transparência</th><td>Aviso de privacidade público na tela de login (art. 9º)</td></tr>
+          </tbody>
+        </table></div>
+        <p>O registro completo das operações de tratamento (art. 37) é mantido pelo fornecedor e entregue à Komatsu quando solicitado.</p>
+      </section>
+
+      <!-- ───────── LGPD: RETENÇÃO ───────── -->
+      <section class="pagina" id="lgpd-retencao" data-busca="retencao eliminacao anonimizacao exclusao prazo">
+        <p class="migalha">LGPD</p>
+        <h2><a class="ancora" href="#lgpd-retencao">Retenção e eliminação</a></h2>
+        <ul>
+          <li><b>Contas:</b> 90 dias sem acesso, desativada; 120 dias, arquivada. O administrador anonimiza: nome e e-mail são apagados e o histórico de produção continua, sem identificar a pessoa (art. 16).</li>
+          <li><b>Auditoria:</b> apagada automaticamente após o prazo configurado.</li>
+          <li><b>Dispositivos confiáveis:</b> expiram em até 30 dias.</li>
+          <li><b>Sessão no navegador:</b> some ao sair ou após 10 minutos parado.</li>
+        </ul>
+      </section>
+
+      <!-- ───────── LGPD: DIREITOS ───────── -->
+      <section class="pagina" id="lgpd-direitos" data-busca="direitos dos titulares acesso correcao anonimizacao dpo encarregado">
+        <p class="migalha">LGPD</p>
+        <h2><a class="ancora" href="#lgpd-direitos">Direitos dos titulares</a></h2>
+        <p>Os pedidos chegam pelo encarregado (DPO) da Komatsu. O administrador do sistema atende com as ferramentas do app:</p>
+        <div class="tabela"><table>
+          <thead><tr><th>Direito (art. 18)</th><th>Como atender</th></tr></thead>
+          <tbody>
+            <tr><td>Acesso aos dados</td><td>Configurações › Usuários e Auditoria (exportação disponível)</td></tr>
+            <tr><td>Correção</td><td>Editar o usuário</td></tr>
+            <tr><td>Anonimização ou eliminação</td><td>Usuários › conta desativada › Anonimizar</td></tr>
+          </tbody>
+        </table></div>
+        <p>O prazo de resposta será definido com o DPO da Komatsu.</p>
+      </section>
+
+      <!-- ───────── INCIDENTES ───────── -->
+      <section class="pagina" id="incidentes" data-busca="incidente vazamento resposta anpd senha perdida celular">
+        <p class="migalha">LGPD</p>
+        <h2><a class="ancora" href="#incidentes">Resposta a incidentes</a></h2>
+        <p class="lead">Exemplos: senha vazada, login que ninguém reconhece, celular com o autenticador perdido, dados alterados sem explicação, acesso de quem saiu da empresa.</p>
+        <ol class="passos">
+          <li><b>Conter na hora.</b> Desativar a conta (Usuários), redefinir as duas etapas, ou, se for geral, Segurança › Expirar a senha de todos.</li>
+          <li><b>Avisar</b> a TI da Komatsu por telefone e o encarregado (DPO).</li>
+          <li><b>Preservar os registros.</b> Auditoria › Baixar cópia do período; o fornecedor exporta os logs do Supabase e da Vercel.</li>
+          <li><b>Investigar</b> na auditoria: quem entrou, de onde vieram as falhas, o que mudou (antes e depois).</li>
+          <li><b>Comunicar.</b> Se houver risco relevante aos titulares, o DPO comunica a ANPD e os titulares (art. 48), com apoio técnico do fornecedor.</li>
+          <li><b>Corrigir e registrar</b> a causa e o que muda.</li>
+        </ol>
+      </section>
+
+      <!-- ───────── MUDANÇAS ───────── -->
+      <section class="pagina" id="mudancas" data-busca="gestao de mudancas git deploy publicacao migrations aprovacao">
+        <p class="migalha">Governança</p>
+        <h2><a class="ancora" href="#mudancas">Gestão de mudanças</a></h2>
+        <ul>
+          <li>Todo trabalho fica registrado no Git, com o que mudou e por quê.</li>
+          <li>Mudanças na estrutura do banco entram como scripts numerados e versionados, revisados antes de aplicar.</li>
+          <li>Usuários, senhas e perfis são administrados só pelo app, nunca por comando direto no banco.</li>
+          <li>Alteração direta de dados no banco exige autorização de dois diretores (política 13.10). As alterações feitas na implantação estão listadas no registro de mudanças para regularização.</li>
+        </ul>
+      </section>
+
+      <!-- ───────── CONFORMIDADE ───────── -->
+      <section class="pagina" id="conformidade" data-busca="matriz conformidade politica lgpd-p-po-0001 ict-p-po-0001 requisitos situacao">
+        <p class="migalha">Governança</p>
+        <h2><a class="ancora" href="#conformidade">Matriz de conformidade</a></h2>
+        <p class="lead">Política de Segurança da Informação da Komatsu (ICT-P-PO-0001 / LGPD-P-PO-0001), item a item.</p>
+        <p><span class="selo ok">Atendido</span> <span class="selo parcial">Parcial</span> <span class="selo pendente">Pendente</span> <span class="selo na">Não se aplica</span></p>
+        <div class="tabela"><table>
+          <thead><tr><th>Seção</th><th>Requisito</th><th>Situação</th><th>Como</th></tr></thead>
+          <tbody>
+            <tr><td class="num">5.1–5.2</td><td>ID e senha exclusivos, sem contas compartilhadas</td><td><span class="selo parcial">Parcial</span></td><td>Contas individuais; falta desativar a conta compartilhada da implantação</td></tr>
+            <tr><td class="num">5.3</td><td>Acesso negado por padrão</td><td><span class="selo ok">Atendido</span></td><td>RLS no banco</td></tr>
+            <tr><td class="num">5.4</td><td>Acesso por função</td><td><span class="selo ok">Atendido</span></td><td>Perfis administrador, líder e leitura</td></tr>
+            <tr><td class="num">5.5</td><td>Aprovação da TI para sistema de terceiro</td><td><span class="selo pendente">Pendente</span></td><td>Aprovação por escrito da TI da Komatsu</td></tr>
+            <tr><td class="num">5.6</td><td>Revogação a qualquer momento</td><td><span class="selo ok">Atendido</span></td><td>Desativar desconecta na hora</td></tr>
+            <tr><td class="num">5.7</td><td>Desativar após 90 dias</td><td><span class="selo ok">Atendido</span></td><td>Rotina diária</td></tr>
+            <tr><td class="num">5.8</td><td>Inativos aos 120 dias</td><td><span class="selo ok">Atendido</span></td><td>Arquivamento e anonimização</td></tr>
+            <tr><td class="num">5.9</td><td>Desligamento revoga acesso</td><td><span class="selo parcial">Parcial</span></td><td>Manual pelo administrador; sem integração com o RH</td></tr>
+            <tr><td class="num">5.10</td><td>Administrador aprovado e com conta separada</td><td><span class="selo parcial">Parcial</span></td><td>Alerta de novo administrador; falta a regra de conta separada</td></tr>
+            <tr><td class="num">5.11</td><td>Telas de segurança só para administrador</td><td><span class="selo ok">Atendido</span></td><td>Bloqueado na tela e no banco</td></tr>
+            <tr><td class="num">5.12</td><td>Revisão anual de acessos</td><td><span class="selo ok">Atendido</span></td><td>Revisão registrada no app</td></tr>
+            <tr><td class="num">6.1–6.5</td><td>Senha inicial, complexidade, validade, histórico</td><td><span class="selo ok">Atendido</span></td><td>Ver <a href="#autenticacao">Login e senha</a></td></tr>
+            <tr><td class="num">6.6</td><td>Expirar senhas após invasão</td><td><span class="selo ok">Atendido</span></td><td>Segurança › Expirar a senha de todos</td></tr>
+            <tr><td class="num">6.8</td><td>Redefinição pelo suporte</td><td><span class="selo ok">Atendido</span></td><td>Senha temporária gerada pelo administrador</td></tr>
+            <tr><td class="num">6.9</td><td>Duas etapas</td><td><span class="selo parcial">Parcial</span></td><td>Obrigatória para contas novas; falta ligar para todas</td></tr>
+            <tr><td class="num">7.1</td><td>Bloqueio após 10 minutos</td><td><span class="selo ok">Atendido</span></td><td>Sessão encerrada</td></tr>
+            <tr><td class="num">8–12, 15</td><td>Ativos, licenças, data center, rede, antivírus, mídias</td><td><span class="selo na">Não se aplica</span></td><td>Infraestrutura da Komatsu e dos fornecedores</td></tr>
+            <tr><td class="num">13</td><td>Configuração, atualização e registro de mudanças</td><td><span class="selo parcial">Parcial</span></td><td>Git e revisão mensal; falta registrar a aprovação de cada publicação</td></tr>
+            <tr><td class="num">13.10</td><td>Alteração direta no banco com 2 diretores</td><td><span class="selo pendente">Pendente</span></td><td>Regularizar as alterações da implantação</td></tr>
+            <tr><td class="num">14</td><td>Relato de problemas</td><td><span class="selo ok">Atendido</span></td><td>Plano de resposta a incidentes</td></tr>
+            <tr><td class="num">16.4</td><td>Alertas em tempo real</td><td><span class="selo ok">Atendido</span></td><td>Alertas no app (sem e-mail ou SMS)</td></tr>
+            <tr><td class="num">16.5</td><td>Cópia dos registros fora do sistema</td><td><span class="selo parcial">Parcial</span></td><td>Exportação disponível; depende de baixar e guardar todo mês</td></tr>
+            <tr><td class="num">16.6</td><td>Logs de atividades críticas</td><td><span class="selo ok">Atendido</span></td><td>Trilha somente leitura</td></tr>
+            <tr><td class="num">16.9</td><td>Revisão mensal de vulnerabilidades</td><td><span class="selo ok">Atendido</span></td><td>Registro mensal no app</td></tr>
+            <tr><td class="num">16.10</td><td>Teste de invasão</td><td><span class="selo pendente">Pendente</span></td><td>Feito pela TI da Komatsu, com autorização para testar</td></tr>
+            <tr><td class="num">18</td><td>Classificação da informação</td><td><span class="selo ok">Atendido</span></td><td>Confidencial no app e nas exportações</td></tr>
+          </tbody>
+        </table></div>
+        <h3>LGPD (Lei 13.709/2018)</h3>
+        <div class="tabela"><table>
+          <thead><tr><th>Artigo</th><th>Requisito</th><th>Situação</th></tr></thead>
+          <tbody>
+            <tr><td class="num">9º</td><td>Informar o titular</td><td><span class="selo ok">Atendido</span></td></tr>
+            <tr><td class="num">16</td><td>Eliminação ao fim do tratamento</td><td><span class="selo ok">Atendido</span></td></tr>
+            <tr><td class="num">18</td><td>Direitos dos titulares</td><td><span class="selo parcial">Parcial</span></td></tr>
+            <tr><td class="num">33</td><td>Transferência internacional</td><td><span class="selo pendente">Pendente</span></td></tr>
+            <tr><td class="num">37</td><td>Registro das operações</td><td><span class="selo ok">Atendido</span></td></tr>
+            <tr><td class="num">39</td><td>Contrato com o operador</td><td><span class="selo pendente">Pendente</span></td></tr>
+            <tr><td class="num">46</td><td>Medidas de segurança</td><td><span class="selo ok">Atendido</span></td></tr>
+            <tr><td class="num">48</td><td>Comunicação de incidente</td><td><span class="selo ok">Atendido</span></td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- ───────── PENDÊNCIAS ───────── -->
+      <section class="pagina" id="pendencias" data-busca="pendencias proximos passos falta a fazer">
+        <p class="migalha">Governança</p>
+        <h2><a class="ancora" href="#pendencias">Pendências</a></h2>
+        <p class="lead">O que falta para fechar a conformidade, e de quem depende.</p>
+        <div class="tabela"><table>
+          <thead><tr><th>Item</th><th>Depende de</th></tr></thead>
+          <tbody>
+            <tr><td>Aprovação por escrito do sistema pela TI (5.5)</td><td>TI da Komatsu</td></tr>
+            <tr><td>Migrar o banco para São Paulo ou formalizar a transferência internacional (art. 33)</td><td>Fornecedor + jurídico da Komatsu</td></tr>
+            <tr><td>Contrato de operador e DPAs do Supabase e da Vercel (art. 39)</td><td>Fornecedor + jurídico da Komatsu</td></tr>
+            <tr><td>Indicar o DPO, os contatos do plano de incidentes e o prazo de atendimento aos titulares</td><td>Komatsu</td></tr>
+            <tr><td>Desativar a conta compartilhada da implantação (5.1)</td><td>Administrador do sistema</td></tr>
+            <tr><td>Exigir duas etapas de todas as contas (6.9)</td><td>Administrador do sistema</td></tr>
+            <tr><td>Backups com recuperação pontual (PITR) e proteção contra senhas vazadas</td><td>Fornecedor (plano Pro do Supabase)</td></tr>
+            <tr><td>Teste de invasão (16.10)</td><td>TI da Komatsu</td></tr>
+            <tr><td>Aprovação das alterações diretas feitas na implantação (13.10)</td><td>Diretoria</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- ───────── FAQ ───────── -->
+      <section class="pagina" id="faq" data-busca="perguntas frequentes faq duvidas">
+        <p class="migalha">Governança</p>
+        <h2><a class="ancora" href="#faq">Perguntas frequentes</a></h2>
+        <details><summary>Alguém de fora da Komatsu consegue ver os dados?</summary><div><p>Não. Não existe cadastro aberto, e o banco nega por padrão qualquer leitura sem uma sessão válida de conta ativa. O site também não aparece em buscadores.</p></div></details>
+        <details><summary>E se alguém copiar a chave que está no navegador?</summary><div><p>Ela é a chave pública do Supabase e não dá acesso a nada sozinha. Sem login, senha, código de duas etapas e perfil ativo, o banco não devolve dados.</p></div></details>
+        <details><summary>O fornecedor consegue ver as senhas?</summary><div><p>Não. As senhas ficam só como hash bcrypt, que não pode ser revertido. Nem o administrador nem o fornecedor conseguem ler uma senha.</p></div></details>
+        <details><summary>Um funcionário saiu da empresa. O que fazer?</summary><div><p>O administrador desativa a conta em Configurações › Usuários. As sessões abertas caem na hora. Se a conta ficar 90 dias sem uso, o sistema desativa sozinho.</p></div></details>
+        <details><summary>O celular com o Google Authenticator foi perdido.</summary><div><p>O administrador usa Usuários › Redefinir Google Authenticator. Os dispositivos confiáveis da pessoa também são revogados, e ela cadastra o novo celular no próximo login.</p></div></details>
+        <details><summary>Dá para saber quem alterou um dado?</summary><div><p>Sim. Toda alteração fica na auditoria com a pessoa, o horário e o valor antes e depois. A trilha não pode ser editada nem apagada.</p></div></details>
+        <details><summary>O que acontece se a Vercel ficar fora do ar?</summary><div><p>O app fica indisponível até voltar, mas nenhum dado se perde: os dados ficam no banco do Supabase, separado da hospedagem do app.</p></div></details>
+        <details><summary>Os dados podem ser exportados?</summary><div><p>Sim, por quem tem acesso. Todo arquivo sai marcado como Confidencial e cada exportação fica registrada na auditoria.</p></div></details>
+      </section>
+
+      <footer class="rodape-doc">
+        <span>Produção · documentação técnica, de segurança e LGPD</span>
+        <span>Versão de 14/10/2026 · Confidencial · uso interno</span>
+      </footer>
+    </div>
+  </main>
+
+  <aside class="toc" aria-label="Nesta página">
+    <p>Nesta página</p>
+    <div id="toc-links"></div>
+  </aside>
+</div>
+
+<script>
+(function () {
+  // no celular as tabelas viram fichas: cada célula leva o nome da coluna
+  Array.prototype.forEach.call(document.querySelectorAll('.tabela table'), function (t) {
+    var cab = Array.prototype.map.call(t.querySelectorAll('thead th'), function (th) { return th.textContent; });
+    if (!cab.length) return;
+    Array.prototype.forEach.call(t.querySelectorAll('tbody tr'), function (tr) {
+      Array.prototype.forEach.call(tr.children, function (td, i) { if (cab[i]) td.setAttribute('data-rotulo', cab[i]); });
+    });
+  });
+
+  var secoes = Array.prototype.slice.call(document.querySelectorAll('section.pagina'));
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('.nav a[href^="#"]'));
+  var toc = document.getElementById('toc-links');
+
+  // "Nesta página": as seções, para leitura rápida
+  secoes.forEach(function (s) {
+    var h = s.querySelector('h1, h2');
+    var a = document.createElement('a');
+    a.href = '#' + s.id;
+    a.textContent = s.id === 'visao-geral' ? 'Visão geral' : h.textContent;
+    toc.appendChild(a);
+  });
+  var tocLinks = Array.prototype.slice.call(toc.querySelectorAll('a'));
+
+  function marcar(id) {
+    navLinks.concat(tocLinks).forEach(function (a) { a.classList.toggle('ativo', a.getAttribute('href') === '#' + id); });
+  }
+  if ('IntersectionObserver' in window) {
+    var obs = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) marcar(e.target.id); });
+    }, { rootMargin: '-80px 0px -70% 0px' });
+    secoes.forEach(function (s) { obs.observe(s); });
+  }
+  marcar((location.hash || '#visao-geral').slice(1));
+
+  // menu no celular
+  var btn = document.getElementById('menu-btn');
+  btn.addEventListener('click', function () {
+    var aberto = document.body.classList.toggle('menu-aberto');
+    btn.setAttribute('aria-expanded', aberto ? 'true' : 'false');
+    btn.textContent = aberto ? 'Fechar' : 'Menu';
+  });
+  navLinks.forEach(function (a) {
+    a.addEventListener('click', function () {
+      document.body.classList.remove('menu-aberto');
+      btn.setAttribute('aria-expanded', 'false');
+      btn.textContent = 'Menu';
+    });
+  });
+
+  // busca: filtra a navegação pelo título e pelo conteúdo de cada seção
+  var busca = document.getElementById('busca');
+  var vazio = document.getElementById('nav-vazio');
+  var tira = function (t) { return t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); };
+  var textos = {};
+  secoes.forEach(function (s) { textos[s.id] = tira((s.getAttribute('data-busca') || '') + ' ' + s.textContent); });
+  busca.addEventListener('input', function () {
+    var q = tira(busca.value.trim());
+    var algum = false;
+    navLinks.forEach(function (a) {
+      var id = a.getAttribute('href').slice(1);
+      var ok = !q || tira(a.textContent).indexOf(q) >= 0 || (textos[id] || '').indexOf(q) >= 0;
+      a.hidden = !ok;
+      if (ok) algum = true;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.nav h4'), function (h) {
+      var el = h.nextElementSibling, visivel = false;
+      while (el && el.tagName === 'A') { if (!el.hidden) visivel = true; el = el.nextElementSibling; }
+      h.hidden = !visivel;
+    });
+    vazio.hidden = algum;
+    if (q && window.innerWidth <= 860) {
+      document.body.classList.add('menu-aberto');
+      btn.setAttribute('aria-expanded', 'true');
+      btn.textContent = 'Fechar';
+    }
+  });
+  busca.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      var primeiro = navLinks.filter(function (a) { return !a.hidden; })[0];
+      if (primeiro) { location.hash = primeiro.getAttribute('href'); primeiro.click(); }
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); busca.focus(); }
+  });
+})();
+</script>
+</body>
+</html>
