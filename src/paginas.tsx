@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { etapasAtrasadas, fmt, hm, horaExtra, hojeISO, previsto, statusSerie, tempoEtapa, type EtapaStatus } from './motor'
+import { Usuarios } from './acesso'
 import { novoId, seriesFiltradas, useApp } from './store'
 import type { Serie } from './tipos'
 
@@ -223,7 +224,7 @@ export function Series() {
 }
 
 export function Config() {
-  const { est, set, podeEditar, reiniciar } = useApp()
+  const { est, set, podeEditar, admin, perfil, user, sair, reiniciar } = useApp()
   const [aba, setAba] = useState('fluxo')
   const [fam, setFam] = useState(est.familias[0]?.id ?? '')
   const [novo, setNovo] = useState('')
@@ -233,8 +234,8 @@ export function Config() {
   const upEtapa = (id: string, p: Partial<(typeof etapas)[number]>) => set(x => ({ ...x, etapas: x.etapas.map(e => e.id === id ? { ...e, ...p } : e) }))
   const aplicarTema = (t: string) => { setTema(t); localStorage.setItem('tema', t); document.documentElement.dataset.theme = t }
   const aplicarDest = (c: string) => { setDest(c); localStorage.setItem('destaque', c); document.documentElement.style.setProperty('--destaque', c) }
-  const abas = ['fluxo', 'turnos', 'responsaveis', 'conta', 'aparencia']
-  const nomes: Record<string, string> = { fluxo: 'Fluxo do processo', turnos: 'Turnos', responsaveis: 'Responsáveis', conta: 'Minha conta', aparencia: 'Aparência' }
+  const abas = ['fluxo', 'turnos', 'responsaveis', 'conta', 'aparencia', ...(admin ? ['usuarios'] : [])]
+  const nomes: Record<string, string> = { fluxo: 'Fluxo do processo', turnos: 'Turnos', responsaveis: 'Responsáveis', conta: 'Minha conta', aparencia: 'Aparência', usuarios: 'Usuários' }
   return (
     <section>
       <h1>Configurações</h1>
@@ -261,11 +262,11 @@ export function Config() {
         <ul>{est.responsaveis.map(r => <li key={r}>{r} {podeEditar && <button className="link" onClick={() => set(x => ({ ...x, responsaveis: x.responsaveis.filter(y => y !== r) }))}>remover</button>}</li>)}</ul>
         {podeEditar && <div className="form"><input placeholder="Novo responsável" value={novo} onChange={e => setNovo(e.target.value)} />
           <button className="pri" onClick={() => { if (novo.trim()) { set(x => ({ ...x, responsaveis: [...x.responsaveis, novo.trim()] })); setNovo('') } }}>Adicionar</button></div>}</div>}
-      {aba === 'conta' && <div className="cartao"><h3>Perfil (simulação local)</h3>
-        <p className="muted">Na versão original o perfil vem do banco. Aqui você alterna para testar as permissões.</p>
-        <select value={est.perfil} onChange={e => set(x => ({ ...x, perfil: e.target.value as typeof x.perfil }))}>
-          <option value="leitura">Leitura</option><option value="lider">Líder</option><option value="admin">Administrador</option></select>
-        <p><button onClick={() => { if (confirm('Restaurar os dados de demonstração?')) reiniciar() }}>Restaurar dados de demonstração</button></p></div>}
+      {aba === 'conta' && <div className="cartao"><h3>Minha conta</h3>
+        <p>{user.email} · perfil: <b>{perfil === 'admin' ? 'Administrador' : perfil === 'lider' ? 'Líder' : 'Leitura'}</b></p>
+        <p><button onClick={sair}>Sair</button></p>
+        {admin && <p><button onClick={() => { if (confirm('Restaurar os dados de demonstração? Isso apaga os dados atuais.')) reiniciar() }}>Restaurar dados de demonstração</button></p>}</div>}
+      {aba === 'usuarios' && admin && <Usuarios />}
       {aba === 'aparencia' && <div className="cartao"><label>Tema <select value={tema} onChange={e => aplicarTema(e.target.value)}><option value="light">Claro</option><option value="dark">Escuro</option></select></label>
         <label> Cor de destaque <input type="color" value={dest} onChange={e => aplicarDest(e.target.value)} /></label></div>}
     </section>

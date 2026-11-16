@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function perfilDe(uid) { return get(/databases/$(database)/documents/perfis/$(uid)).data; }
+    function ativo() { return request.auth != null && exists(/databases/$(database)/documents/perfis/$(request.auth.uid)) && perfilDe(request.auth.uid).ativo == true; }
+    function papel() { return perfilDe(request.auth.uid).perfil; }
+    function admin() { return ativo() && papel() == 'admin'; }
+
+    // Dados de produção: lê quem tem conta ativa; grava líder e administrador.
+    match /estado/{id} {
+      allow read: if ativo();
+      allow write: if ativo() && (papel() == 'lider' || papel() == 'admin');
+    }
+
+    // Perfis: cada um lê o seu; administrador lê todos e gerencia. Nunca se apaga.
+    match /perfis/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || admin());
+      allow create: if admin()
+        || (request.auth != null && request.auth.uid == uid
+            && request.resource.data.perfil == 'admin' && request.resource.data.ativo == true
+            && !exists(/databases/$(database)/documents/config/init)
+            && existsAfter(/databases/$(database)/documents/config/init));
+      allow update: if admin() && request.auth.uid != uid;
+      allow delete: if false;
+    }
+
+    // Marca que o administrador inicial já foi criado (fecha a porta do primeiro acesso).
+    match /config/init {
+      allow read: if false;
+      allow create: if request.auth != null && !exists(/databases/$(database)/documents/config/init);
+      allow update, delete: if false;
+    }
+
+    match /{outro=**} { allow read, write: if false; }
+  }
+}
