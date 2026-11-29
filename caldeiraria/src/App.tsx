@@ -13,6 +13,7 @@ const Painel = lazy(() => import('./telas/Painel'))
 const Tripa = lazy(() => import('./telas/Tripa'))
 const Importar = lazy(() => import('./telas/Importar'))
 const Cadastros = lazy(() => import('./telas/Cadastros'))
+const Atrasos = lazy(() => import('./telas/Atrasos'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="/" element={<Navigate to={inicio} replace />} />
         <Route path="/replan" element={<Replan />} />
         <Route path="/mais" element={<Mais />} />
+        <Route path="/atrasos" element={<Atrasos />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />

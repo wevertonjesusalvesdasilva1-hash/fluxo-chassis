@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   type Apontamento, type Celula, type Colaborador, type Config, type Posto, type Serie, type TempoPadrao,
-  corDaPerformance, estadoDaPeca, filaDoPosto, horasDisponiveis, indexarConcluidas, pecasDaTripa,
+  corDaPerformance, estadoDaPeca, filaDoPosto, horasDisponiveis, indexarConcluidas, inicioDaEtapa, minutosProdutivos, pecasDaTripa,
+  somarMinutosProdutivos, toleranciaAtraso,
   postoFazModelo, proximoDiaUtil, resumir, turnoDe,
 } from './calculo'
 
@@ -199,5 +200,53 @@ describe('fim de semana programado', () => {
     const r = resumir({ ...base, cfg: { ...cfg, programados: [{ data: '2026-12-05', turno: null, celulas: [] }] } })
     expect(disp(r, LANCA)).toBeCloseTo(8.4 + 7.5)
     expect(disp(r, ROBOS)).toBeCloseTo(8.4)
+  })
+})
+
+describe('tempo produtivo, previsto e atraso', () => {
+  const c = { ...cfg, programados: [] }
+  const t = (s: string) => new Date(`${s}-03:00`)
+  it('conta só os períodos do turno (sem almoço)', () => {
+    // terça 01/12: 11:00 → 14:00 = 60 (até 12:00) + 60 (13:00→14:00)
+    expect(minutosProdutivos(t('2026-12-01T11:00:00'), t('2026-12-01T14:00:00'), c, LANCA, true)).toBe(120)
+  })
+  it('noite atravessa a meia-noite e pula a janta', () => {
+    // 23:00 → 02:00 = 60 (até 00:00) + 60 (01:00→02:00)
+    expect(minutosProdutivos(t('2026-12-01T23:00:00'), t('2026-12-02T02:00:00'), c, LANCA, true)).toBe(120)
+  })
+  it('célula sem turno da noite: a noite não conta', () => {
+    // terça 16:00 → quarta 08:00 = 30 (16:00→16:30) + 30 (07:30→08:00)
+    expect(minutosProdutivos(t('2026-12-01T16:00:00'), t('2026-12-02T08:00:00'), c, LANCA, false)).toBe(60)
+  })
+  it('fim de semana sem programação não conta; programado conta', () => {
+    const sexta = t('2026-12-04T16:00:00')
+    const segunda = t('2026-12-07T08:00:00')
+    expect(minutosProdutivos(sexta, segunda, c, LANCA, false)).toBe(60)
+    const prog = { ...c, programados: [{ data: '2026-12-05', turno: 'DIA' as const, celulas: [LANCA] }] }
+    expect(minutosProdutivos(sexta, segunda, prog, LANCA, false)).toBe(60 + 480)
+  })
+  it('previsto: soma o padrão pulando almoço', () => {
+    // 11:00 + 120 min produtivos = 14:00 (almoço 12–13 fora)
+    expect(somarMinutosProdutivos(t('2026-12-01T11:00:00'), 120, c, LANCA, true).toISOString()).toBe(t('2026-12-01T14:00:00').toISOString())
+  })
+  it('início da etapa: fim da etapa anterior ou da peça anterior no mesmo posto', () => {
+    const pecas = pecasDaTripa(series, tempos)
+    const aps = [
+      { ...ap('B1', 1, 110, null, '2026-12-01T13:00:00Z'), operacao: 'TW LATERAL' },
+      { ...ap('B2', 1, 110, null, '2026-12-01T15:00:00Z'), operacao: 'TW LATERAL' },
+    ]
+    const concl = indexarConcluidas(aps)
+    const b1 = estadoDaPeca(pecas[0], concl, '2026-12-01')
+    // B1 etapa 2 (RAW): começa quando a etapa 1 de B1 terminou (nenhum RAW anterior na célula)
+    expect(inicioDaEtapa(b1, aps, 1, new Date('2026-12-01T18:00:00Z'))?.toISOString()).toBe('2026-12-01T13:00:00.000Z')
+    // uma terceira peça na etapa 1 começa quando o posto (1 posto) terminou a anterior (B2)
+    const b3 = estadoDaPeca({ ...pecas[0], serie: 'B9', chave: 'B9|x' }, concl, '2026-12-01')
+    expect(inicioDaEtapa(b3, aps, 1, new Date('2026-12-01T18:00:00Z'))?.toISOString()).toBe('2026-12-01T15:00:00.000Z')
+    // com 2 postos na etapa, conta a 2ª conclusão mais recente
+    expect(inicioDaEtapa(b3, aps, 2, new Date('2026-12-01T18:00:00Z'))?.toISOString()).toBe('2026-12-01T13:00:00.000Z')
+  })
+  it('tolerância: 10% do padrão, no mínimo 10 min', () => {
+    expect(toleranciaAtraso(60)).toBe(10)
+    expect(toleranciaAtraso(300)).toBe(30)
   })
 })

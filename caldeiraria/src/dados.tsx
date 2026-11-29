@@ -30,6 +30,12 @@ export interface ParadaRow extends Parada {
   created_by: string | null
 }
 export interface ApontamentoRow extends Apontamento {
+  inicio_em?: string | null
+  previsto_em?: string | null
+  minutos_reais?: number | null
+  minutos_atraso?: number | null
+  motivo_atraso?: string | null
+  obs_atraso?: string | null
   operacao: string | null
   modelo: string | null
   obs: string | null
@@ -114,6 +120,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
                 horas_dia: Number(data.horas_dia), horas_noite: Number(data.horas_noite), meta: Number(data.meta),
                 virada_dia: data.virada_dia, virada_noite: data.virada_noite,
                 feriados: data.feriados ?? [], dias_extras: data.dias_extras ?? [], dias_uteis: data.dias_uteis,
+                periodos: Array.isArray(data.periodos) ? data.periodos : [],
               }
             : CFG_PADRAO),
           programados: (prog.data ?? []) as DiaProgramado[],
@@ -149,7 +156,11 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       tarefas.push((async () => {
         const a = await todas<ApontamentoRow>((x, y) =>
           sb.from('cal_apontamentos').select('*').gte('data_turno', desde).order('em').range(x, y))
-        novo.apontamentos = a.map((x) => ({ ...x, minutos: x.minutos == null ? null : Number(x.minutos) }))
+        novo.apontamentos = a.map((x) => ({
+          ...x, minutos: x.minutos == null ? null : Number(x.minutos),
+          minutos_reais: x.minutos_reais == null ? null : Number(x.minutos_reais),
+          minutos_atraso: x.minutos_atraso == null ? null : Number(x.minutos_atraso),
+        }))
       })())
     if (tem('paradas'))
       tarefas.push((async () => {

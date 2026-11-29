@@ -6,7 +6,7 @@ import { EscolhaCelula } from '../componentes/EscolhaCelula'
 import { dataBR, hora, Modal, Selo, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
-import { erroTexto, sb } from '../supabase'
+import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
 
 export default function Apontar() {
   const d = useDados()
@@ -36,7 +36,6 @@ export default function Apontar() {
           voltar={() => setParams({})}
           avisar={avisar}
           podeEscrever={a.podeEscrever}
-          contraMestre={a.colaborador_nome ?? a.nome}
         />
       )}
       {aviso}
@@ -77,49 +76,27 @@ function ListaPostos({ celulaId, aoEscolher }: { celulaId: string; aoEscolher: (
   )
 }
 
-function PecaDoPosto({ celulaId, posto, voltar, avisar, podeEscrever, contraMestre }: {
+function PecaDoPosto({ celulaId, posto, voltar, avisar, podeEscrever }: {
   celulaId: string
   posto: PostoVirtual
   voltar: () => void
   avisar: ReturnType<typeof useAviso>['avisar']
   podeEscrever: boolean
-  contraMestre: string | null
 }) {
   const d = useDados()
   const fila = useMemo(() => filaDoPosto(d.estados, celulaId, posto.etapa, posto.real), [d.estados, celulaId, posto])
   const [escolhida, setEscolhida] = useState<string | null>(null)
   const [verFila, setVerFila] = useState(false)
-  const [salvando, setSalvando] = useState(false)
+  const { concluir, salvando: salvandoChave, modal } = useConcluir(avisar)
+  const salvando = salvandoChave != null
   const [retrabalho, setRetrabalho] = useState(false)
   const atual: EstadoPeca | undefined = fila.find((e) => e.peca.chave === escolhida) ?? fila[0]
   const cel = d.mapaCelulas.get(celulaId)
 
   async function apontar(tipo: 'concluida' | 'retrabalho', obs?: string) {
     if (!atual?.proxima) return
-    setSalvando(true)
-    const { data, error } = await sb.from('cal_apontamentos').insert({
-      serie: atual.peca.serie, celula_id: celulaId, peca: atual.peca.peca, etapa: atual.proxima.etapa,
-      posto_id: posto.real?.id ?? null, tipo, contra_mestre: contraMestre, obs: obs || null,
-    }).select('id').single()
-    setSalvando(false)
-    if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
-    const ultima = atual.peca.etapas[atual.peca.etapas.length - 1].etapa === atual.proxima.etapa
     setEscolhida(null)
-    await d.recarregar(['apontamentos'])
-    avisar({
-      tom: 'ok',
-      texto: tipo === 'retrabalho'
-        ? `Retrabalho registrado · ${atual.peca.serie}`
-        : ultima ? `${atual.peca.peca} ${atual.peca.serie} entregue` : `${atual.proxima.operacao} concluída · ${atual.peca.serie}`,
-      acao: {
-        rotulo: 'Desfazer',
-        fazer: async () => {
-          const { error: e } = await sb.from('cal_apontamentos').delete().eq('id', data.id)
-          if (e) avisar({ texto: erroTexto(e), tom: 'erro' })
-          await d.recarregar(['apontamentos'])
-        },
-      },
-    })
+    await concluir(atual, posto.real?.id ?? null, tipo, obs)
   }
 
   return (
@@ -150,11 +127,14 @@ function PecaDoPosto({ celulaId, posto, voltar, avisar, podeEscrever, contraMest
               <dd className={`font-semibold ${atual.situacao === 'atrasada' ? 'text-vermelho' : ''}`}>{dataBR(atual.peca.lineOn)}{atual.situacao === 'atrasada' && ' · atrasada'}</dd>
             </div>
             <div className="col-span-2">
-              <dt className="text-xs text-slate-500">Término previsto</dt>
+              <dt className="text-xs text-slate-500">Término previsto pelo tempo padrão</dt>
               <dd className="font-semibold">
-                {atual.proxima!.minutos
-                  ? `${hora(new Date(d.agora.getTime() + atual.proxima!.minutos * 60000))} (${Math.round(atual.proxima!.minutos)} min de tempo padrão)`
-                  : 'sem tempo padrão'}
+                {!atual.proxima!.minutos ? 'sem tempo padrão' : (() => {
+                  const p = previstoDa(d, atual)
+                  return p
+                    ? <><TextoPrevisto p={p} agora={d.agora} /> <span className="font-normal text-slate-500">({Math.round(p.padrao)} min de turno)</span></>
+                    : `${hora(new Date(d.agora.getTime() + atual.proxima!.minutos! * 60000))} se começar agora (${Math.round(atual.proxima!.minutos!)} min)`
+                })()}
               </dd>
             </div>
           </dl>
@@ -194,6 +174,7 @@ function PecaDoPosto({ celulaId, posto, voltar, avisar, podeEscrever, contraMest
         </section>
       )}
 
+      {modal}
       {retrabalho && atual && (
         <ModalRetrabalho aoFechar={() => setRetrabalho(false)} aoConfirmar={(obs) => { setRetrabalho(false); apontar('retrabalho', obs) }} serie={atual.peca.serie} />
       )}

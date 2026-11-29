@@ -12,6 +12,7 @@ export interface Config {
   feriados: string[] // 'AAAA-MM-DD'
   dias_extras: string[] // da planilha: valem para todas as células
   programados?: DiaProgramado[] // fim de semana/feriado programado no app
+  periodos?: PeriodoTurno[] // aba TURNOS
 }
 
 /** Fim de semana ou feriado programado: só as células e o turno escolhidos trabalham. */
@@ -564,3 +565,109 @@ export function resumir(args: {
 
   return { celulas: celLinhas, equipes: eqLinhas, total, risco }
 }
+
+// ---------------------------------------------------------------- tempo produtivo, previsto e atraso
+
+export interface PeriodoTurno {
+  periodo?: string
+  inicio: string // 'HH:MM'
+  fim: string
+  turno: string // 'DIA' | 'NOITE'
+  tipo?: string // 'Normal' | 'HE dia' | ...
+  dia_seguinte?: boolean
+}
+
+/** Períodos produtivos padrão (aba TURNOS), usados se a planilha não trouxer. */
+export const PERIODOS_PADRAO: PeriodoTurno[] = [
+  { inicio: '07:30', fim: '12:00', turno: 'DIA', tipo: 'Normal' },
+  { inicio: '13:00', fim: '16:30', turno: 'DIA', tipo: 'Normal' },
+  { inicio: '20:40', fim: '00:00', turno: 'NOITE', tipo: 'Normal' },
+  { inicio: '01:00', fim: '05:40', turno: 'NOITE', tipo: 'Normal', dia_seguinte: true },
+]
+
+const MIN = 60000
+// São Paulo não tem horário de verão desde 2019: -03:00 fixo.
+const instante = (data: string, hhmm: string) => new Date(`${data}T${hhmm.slice(0, 5)}:00-03:00`).getTime()
+
+/**
+ * Janelas produtivas (início, fim em ms) entre dois instantes, para uma célula.
+ * Conta só períodos "Normal" (hora extra varia por dia e não entra no padrão), só nos dias úteis
+ * ou programados, e o turno da noite só se a célula tem gente na noite.
+ */
+export function janelasProdutivas(
+  de: number, ate: number,
+  cfg: Pick<Config, 'feriados' | 'dias_extras' | 'programados'> & { periodos?: PeriodoTurno[] },
+  celulaId: string, temNoite: boolean,
+): [number, number][] {
+  const periodos = (cfg.periodos?.length ? cfg.periodos : PERIODOS_PADRAO).filter((p) => !p.tipo || /normal/i.test(p.tipo))
+  const out: [number, number][] = []
+  let dia = somarDias(partesLocais(new Date(de)).data, -1)
+  const ultimo = partesLocais(new Date(ate)).data
+  for (let i = 0; dia <= ultimo && i < 400; i++, dia = somarDias(dia, 1)) {
+    const util = ehDiaUtil(dia, cfg)
+    for (const p of periodos) {
+      const turno = (p.turno || '').toUpperCase().startsWith('NOIT') ? 'NOITE' : 'DIA'
+      if (turno === 'NOITE' && !temNoite) continue
+      if (!util && !diaProgramado(cfg, dia, turno, celulaId)) continue
+      // o período "começa no dia seguinte" pertence ao turno da noite que começou em `dia`
+      const base = p.dia_seguinte ? somarDias(dia, 1) : dia
+      const ini = instante(base, p.inicio)
+      let fim = instante(base, p.fim)
+      if (fim <= ini) fim += 24 * 60 * MIN
+      const a = Math.max(ini, de)
+      const b = Math.min(fim, ate)
+      if (b > a) out.push([a, b])
+    }
+  }
+  return out.sort((x, y) => x[0] - y[0])
+}
+
+/** Minutos produtivos entre dois instantes. */
+export function minutosProdutivos(de: Date, ate: Date, cfg: Parameters<typeof janelasProdutivas>[2], celulaId: string, temNoite: boolean): number {
+  if (ate <= de) return 0
+  return janelasProdutivas(de.getTime(), ate.getTime(), cfg, celulaId, temNoite).reduce((s, [a, b]) => s + (b - a) / MIN, 0)
+}
+
+/** Instante em que se completam `minutos` produtivos a partir de `de`. */
+export function somarMinutosProdutivos(de: Date, minutos: number, cfg: Parameters<typeof janelasProdutivas>[2], celulaId: string, temNoite: boolean): Date {
+  let resta = minutos
+  let ini = de.getTime()
+  for (let semana = 0; semana < 8; semana++) {
+    const fimBusca = ini + 7 * 24 * 60 * MIN
+    for (const [a, b] of janelasProdutivas(ini, fimBusca, cfg, celulaId, temNoite)) {
+      const dur = (b - a) / MIN
+      if (dur >= resta) return new Date(a + resta * MIN)
+      resta -= dur
+    }
+    ini = fimBusca
+  }
+  return new Date(ini)
+}
+
+/**
+ * De onde a etapa começa a contar: o mais tarde entre o fim da etapa anterior desta peça e o
+ * k-ésimo fim mais recente da mesma operação na célula (k = postos dessa etapa: o posto estava
+ * ocupado com a peça anterior). Sem nenhum dos dois, não há previsto.
+ */
+export function inicioDaEtapa(
+  e: EstadoPeca, apontamentos: Apontamento[], postosNaEtapa: number, antesDe: Date,
+): Date | null {
+  if (!e.proxima) return null
+  const etapa = e.proxima.etapa
+  let ref: number | null = null
+  const anteriores = apontamentos.filter((a) => a.tipo === 'concluida' && a.serie === e.peca.serie &&
+    a.celula_id === e.peca.celula_id && a.peca === e.peca.peca && a.etapa < etapa)
+  for (const a of anteriores) ref = Math.max(ref ?? 0, new Date(a.em).getTime())
+  const op = e.proxima.operacao
+  const mesmos = apontamentos
+    .filter((a) => a.tipo === 'concluida' && a.celula_id === e.peca.celula_id && (a as { operacao?: string | null }).operacao === op &&
+      new Date(a.em).getTime() <= antesDe.getTime())
+    .map((a) => new Date(a.em).getTime())
+    .sort((x, y) => y - x)
+  const k = Math.max(1, postosNaEtapa)
+  if (mesmos.length >= k) ref = Math.max(ref ?? 0, mesmos[k - 1])
+  return ref == null ? null : new Date(ref)
+}
+
+/** Tolerância antes de pedir motivo: 10% do padrão, no mínimo 10 min. */
+export const toleranciaAtraso = (padrao: number) => Math.max(10, padrao * 0.1)

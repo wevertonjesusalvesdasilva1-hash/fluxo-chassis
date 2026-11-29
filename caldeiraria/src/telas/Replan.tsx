@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { type EstadoPeca, proximoDiaUtil, somarDias } from '../calculo'
-import { dataBR, useAviso, Vazio } from '../componentes/ui'
-import { useDados } from '../dados'
+import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
+import { type ApontamentoRow, useDados } from '../dados'
 import { useAcesso } from '../sessao'
-import { erroTexto, sb } from '../supabase'
+import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
 
 type Aba = 'faltam' | 'atraso' | 'entregues'
 const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
@@ -29,7 +29,7 @@ export default function Replan() {
     return a.celulas[0]?.id ?? null
   })
   const { aviso, avisar } = useAviso()
-  const [salvando, setSalvando] = useState<string | null>(null)
+  const { concluir, salvando, modal } = useConcluir(avisar)
 
   const escolherCel = (id: string | null) => {
     setCel(id)
@@ -61,31 +61,6 @@ export default function Replan() {
 
   // alerta do próximo dia útil
   const faltamAmanha = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn === amanha).length
-
-  async function concluir(e: EstadoPeca) {
-    if (!e.proxima) return
-    setSalvando(e.peca.chave)
-    const { data, error } = await sb.from('cal_apontamentos').insert({
-      serie: e.peca.serie, celula_id: e.peca.celula_id, peca: e.peca.peca, etapa: e.proxima.etapa,
-      tipo: 'concluida', contra_mestre: a.colaborador_nome ?? a.nome,
-    }).select('id').single()
-    setSalvando(null)
-    if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
-    const ultima = e.peca.etapas[e.peca.etapas.length - 1].etapa === e.proxima.etapa
-    await d.recarregar(['apontamentos'])
-    avisar({
-      tom: 'ok',
-      texto: ultima ? `${e.peca.serie} entregue` : `${e.proxima.operacao} concluída · ${e.peca.serie}`,
-      acao: {
-        rotulo: 'Desfazer',
-        fazer: async () => {
-          const { error: x } = await sb.from('cal_apontamentos').delete().eq('id', data.id)
-          if (x) avisar({ texto: erroTexto(x), tom: 'erro' })
-          await d.recarregar(['apontamentos'])
-        },
-      },
-    })
-  }
 
   const diaVisivel = dia ?? amanha
   const rotuloDia = (x: string) => (x === d.hoje ? 'Hoje' : SEM[ds(x)])
@@ -164,18 +139,23 @@ export default function Replan() {
           {lista.slice(0, 150).map((e) => (
             <CartaoPeca key={e.peca.chave} e={e} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''}
               mostrarCelula={!cel} hoje={d.hoje}
+              previsto={e.proxima ? <TextoPrevisto p={previstoDa(d, e)} agora={d.agora} /> : null}
+              atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
               podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)} />
           ))}
           {lista.length > 150 && <p className="text-center text-sm text-slate-500">Mostrando 150 de {lista.length}. Escolha uma célula ou um dia.</p>}
         </div>
       )}
+      {modal}
       {aviso}
     </div>
   )
 }
 
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, podeEscrever, salvando, aoConcluir }: {
+function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, previsto, atrasos, podeEscrever, salvando, aoConcluir }: {
   e: EstadoPeca
+  previsto: ReactNode
+  atrasos: ApontamentoRow[]
   nomeCelula: string
   mostrarCelula: boolean
   hoje: string
@@ -207,6 +187,12 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, podeEscrever, salvando
           )
         })}
       </div>
+      {e.proxima && previsto && <p className="mt-2 text-sm">Próxima: {e.proxima.operacao} · {previsto}</p>}
+      {atrasos.map((x) => (
+        <p key={x.id} className="mt-1 text-sm text-vermelho">
+          ⚠ {x.operacao} +{duracao(x.minutos_atraso ?? 0)}{x.motivo_atraso ? ` · ${x.motivo_atraso}` : ' · sem motivo'}{x.obs_atraso ? ` (${x.obs_atraso})` : ''}
+        </p>
+      ))}
       {e.proxima && podeEscrever && (
         <button className="btn-ok mt-3 w-full" disabled={salvando} onClick={aoConcluir}>
           {salvando ? 'Salvando…' : `✓ Concluir ${e.proxima.operacao}`}
