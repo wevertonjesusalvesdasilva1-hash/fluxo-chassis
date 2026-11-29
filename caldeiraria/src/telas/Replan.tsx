@@ -277,7 +277,7 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
             const prox = e.proxima?.etapa === t.etapa
             return (
               <span key={t.etapa}
-                className={`rounded-lg border px-2 py-1 text-xs font-semibold ${feita ? 'border-verde/40 bg-verde/12 text-verde' : prox ? 'border-marinho bg-marinho text-white' : 'border-dashed border-slate-300 text-slate-500'}`}>
+                className={`rounded-lg border px-2 py-1 text-xs font-semibold ${feita ? 'border-verde/40 bg-verde/12 text-verde' : prox ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900 shadow-[0_0_0_3px_rgba(255,194,14,0.25)]' : 'border-dashed border-slate-300 text-slate-500'}`}>
                 {feita ? '✓ ' : ''}{t.operacao}
               </span>
             )
