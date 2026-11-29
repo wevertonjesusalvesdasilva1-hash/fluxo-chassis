@@ -268,3 +268,30 @@ describe('replan antecipado ou adiado', () => {
     expect(prazoDaPeca({ lineOn: '2026-12-01', anterior: null, mudouEm: null }, cfg)).toBe('2026-12-01')
   })
 })
+
+describe('prioridade e peça errada', () => {
+  it('marca atrasada, hoje e próximo dia útil; o resto não', async () => {
+    const { prioridadeDa } = await import('./calculo')
+    const p = (lineOn: string, entregueEm: string | null = null) => ({ entregueEm, peca: { lineOn } as never })
+    expect(prioridadeDa(p('2026-12-02'), '2026-12-03', '2026-12-04')).toBe('atrasada')
+    expect(prioridadeDa(p('2026-12-03'), '2026-12-03', '2026-12-04')).toBe('hoje')
+    expect(prioridadeDa(p('2026-12-04'), '2026-12-03', '2026-12-04')).toBe('proximo')
+    expect(prioridadeDa(p('2026-12-08'), '2026-12-03', '2026-12-04')).toBe(null)
+    expect(prioridadeDa(p('2026-12-04', '2026-12-03T10:00:00Z'), '2026-12-03', '2026-12-04')).toBe(null)
+  })
+  it('avisa quando há peça de sexta esperando a mesma operação', async () => {
+    const { furaFila } = await import('./calculo')
+    const ss: Serie[] = [
+      { serie: 'SEXTA', modelo: 'PC210-10M0', line_on: '2026-12-04', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+      { serie: 'TERCA', modelo: 'PC210-10M0', line_on: '2026-12-08', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+      { serie: 'SEXTA2', modelo: 'PC210-10M0', line_on: '2026-12-04', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+    ]
+    // SEXTA2 já passou da etapa 1 (está no RAW): não disputa o TW LATERAL
+    const concl = indexarConcluidas([{ ...ap('SEXTA2', 1, 110), serie: 'SEXTA2' }])
+    const est = pecasDaTripa(ss, tempos).map((x) => estadoDaPeca(x, concl, '2026-12-03'))
+    const terca = est.find((x) => x.peca.serie === 'TERCA')!
+    expect(furaFila(terca, est, '2026-12-03', '2026-12-04').map((x) => x.peca.serie)).toEqual(['SEXTA'])
+    const sexta = est.find((x) => x.peca.serie === 'SEXTA')!
+    expect(furaFila(sexta, est, '2026-12-03', '2026-12-04')).toEqual([])
+  })
+})

@@ -2,9 +2,9 @@
 // e, se passou do previsto, pede o motivo do atraso — igual ao app de chassis.
 import { useCallback, useState } from 'react'
 import {
-  type EstadoPeca, inicioDaEtapa, minutosProdutivos, partesLocais, somarMinutosProdutivos, toleranciaAtraso,
+  type EstadoPeca, furaFila, inicioDaEtapa, minutosProdutivos, partesLocais, proximoDiaUtil, somarMinutosProdutivos, toleranciaAtraso,
 } from './calculo'
-import { dataHora, duracao, hora, Modal, useAviso } from './componentes/ui'
+import { dataBR, dataHora, duracao, hora, Modal, useAviso } from './componentes/ui'
 import { type Dados, useDados } from './dados'
 import { useAcesso } from './sessao'
 import { erroTexto, sb } from './supabase'
@@ -45,7 +45,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
   const [salvando, setSalvando] = useState<string | null>(null)
   const [perguntar, setPerguntar] = useState<Pendente | null>(null)
 
-  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string) => {
+  const executar = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string) => {
     if (!e.proxima) return
     const agora = new Date()
     const prev = tipo === 'concluida' ? previstoDa(d, e, agora) : null
@@ -100,6 +100,39 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
     })
   }, [d, a, avisar])
 
+  // Antes de concluir: se há peça de replan mais cedo esperando a mesma operação na célula, pergunta.
+  const [confirmar, setConfirmar] = useState<{ e: EstadoPeca; postoId: string | null; antes: EstadoPeca[] } | null>(null)
+  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string) => {
+    if (tipo === 'concluida') {
+      const antes = furaFila(e, d.estados, d.hoje, proximoDiaUtil(d.hoje, d.cfg))
+      if (antes.length) return setConfirmar({ e, postoId, antes })
+    }
+    return executar(e, postoId, tipo, obs)
+  }, [d, executar])
+
+  const modalConfirmar = confirmar ? (
+    <Modal titulo="Peça fora da ordem do replan" aoFechar={() => setConfirmar(null)}>
+      <p className="rounded-xl bg-red-50 px-3 py-2 text-[15px] text-vermelho">
+        Ainda {confirmar.antes.length === 1 ? 'falta' : 'faltam'} <b>{confirmar.antes.length} peça{confirmar.antes.length > 1 ? 's' : ''}</b> com replan antes,
+        esperando <b>{confirmar.e.proxima?.operacao}</b> nesta célula. A {confirmar.e.peca.serie} é do replan de <b>{dataBR(confirmar.e.peca.lineOn)}</b>.
+      </p>
+      <ul className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200">
+        {confirmar.antes.slice(0, 5).map((x) => (
+          <li key={x.peca.chave} className="flex justify-between px-3 py-2 text-[15px]">
+            <span><b>{x.peca.serie}</b> <span className="text-slate-500">· {x.peca.modelo}</span></span>
+            <span className="font-semibold text-vermelho">Replan {dataBR(x.peca.lineOn)}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 grid gap-2">
+        <button className="btn-pri" onClick={() => setConfirmar(null)}>Voltar e fazer a do replan antes</button>
+        <button className="btn-sec text-vermelho" onClick={() => { const c = confirmar; setConfirmar(null); executar(c.e, c.postoId) }}>
+          Concluir a {confirmar.e.peca.serie} mesmo assim
+        </button>
+      </div>
+    </Modal>
+  ) : null
+
   const modal = perguntar ? (
     <MotivoAtraso p={perguntar} aoFechar={() => setPerguntar(null)}
       aoSalvar={async (motivo, obs) => {
@@ -111,7 +144,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       }} />
   ) : null
 
-  return { concluir, salvando, modal }
+  return { concluir, salvando, modal: <>{modalConfirmar}{modal}</> }
 }
 
 export function MotivoAtraso({ p, aoFechar, aoSalvar }: { p: Pendente; aoFechar: () => void; aoSalvar: (m: string, obs: string) => void }) {

@@ -697,3 +697,29 @@ export function inicioDaEtapa(
 
 /** Tolerância antes de pedir motivo: 10% do padrão, no mínimo 10 min. */
 export const toleranciaAtraso = (padrao: number) => Math.max(10, padrao * 0.1)
+
+// ---------------------------------------------------------------- prioridade do replan
+
+export type Prioridade = 'atrasada' | 'hoje' | 'proximo' | null
+
+/** Peça que precisa sair primeiro: atrasada, do replan de hoje ou do próximo dia útil. */
+export function prioridadeDa(e: Pick<EstadoPeca, 'entregueEm' | 'peca'>, hoje: string, proximo: string): Prioridade {
+  if (e.entregueEm || !e.peca.lineOn) return null
+  if (e.peca.lineOn < hoje) return 'atrasada'
+  if (e.peca.lineOn === hoje) return 'hoje'
+  if (e.peca.lineOn <= proximo) return 'proximo'
+  return null
+}
+
+/**
+ * Peças com prioridade que esperam a MESMA operação na mesma célula e têm replan antes desta.
+ * Se houver, concluir esta seria "puxar a peça errada".
+ */
+export function furaFila(e: EstadoPeca, estados: EstadoPeca[], hoje: string, proximo: string): EstadoPeca[] {
+  if (!e.proxima || !e.peca.lineOn) return []
+  const op = e.proxima.operacao
+  return estados
+    .filter((x) => x !== e && x.peca.celula_id === e.peca.celula_id && x.proxima?.operacao === op &&
+      prioridadeDa(x, hoje, proximo) && x.peca.lineOn! < e.peca.lineOn!)
+    .sort((a, b) => a.peca.lineOn!.localeCompare(b.peca.lineOn!) || a.peca.serie.localeCompare(b.peca.serie))
+}
