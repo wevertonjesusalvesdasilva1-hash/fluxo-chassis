@@ -58,7 +58,10 @@ function Layout({ children }: { children: ReactNode }) {
               <img src="/assets/maquina.webp" alt="" className="h-[38px] w-auto" />
               <img src="/assets/komatsu.webp" alt="Komatsu" className="h-auto w-[62px]" />
             </span>
-            <span className="text-lg font-semibold text-slate-900">Caldeiraria</span>
+            <span className="leading-tight">
+              <span className="block text-xl font-bold text-slate-900">Produção</span>
+              <span className="block text-sm font-medium text-slate-500">Caldeiraria</span>
+            </span>
           </Link>
           <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Principal">
             {links.map((l) => (

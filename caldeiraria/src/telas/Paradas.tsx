@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { prioridadeDa, proximoDiaUtil, serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
+import { familiaDasSeries, GrupoPecas } from '../componentes/GrupoPecas'
 import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
@@ -18,6 +19,7 @@ export default function Paradas() {
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
   const [serieSel, setSerieSel] = useState<{ serie: string; peca: string } | null>(null)
+  const [familia, setFamilia] = useState<string | null>(null)
   const [operador, setOperador] = useState<{ atividade: string | null; detalhe: string }>({ atividade: null, detalhe: '' })
   const [salvando, setSalvando] = useState(false)
   const { aviso, avisar } = useAviso()
@@ -30,12 +32,18 @@ export default function Paradas() {
     Number(minhasIds.has(y.celula_id)) - Number(minhasIds.has(x.celula_id)) || x.inicio.localeCompare(y.inicio))
   const abertasPorCelula = new Map<string, number>()
   for (const p of abertas) abertasPorCelula.set(p.celula_id, (abertasPorCelula.get(p.celula_id) ?? 0) + 1)
-  const listaCelulas = [...minhas, ...todas.filter((c) => !minhasIds.has(c.id))]
+  // grupo de peças: só as células e séries da máquina escolhida (PC, Bulldozer, WA, GD)
+  const famDe = familiaDasSeries(d.series)
+  const pendentes = d.estados.filter((e) => !e.entregueEm)
+  const contaFam = new Map<string, number>()
+  for (const e of pendentes) { const f = famDe.get(e.peca.serie) ?? ''; if (f) contaFam.set(f, (contaFam.get(f) ?? 0) + 1) }
+  const celulasDaFamilia = familia ? new Set(pendentes.filter((e) => famDe.get(e.peca.serie) === familia).map((e) => e.peca.celula_id)) : null
+  const listaCelulas = [...minhas, ...todas.filter((c) => !minhasIds.has(c.id))].filter((c) => !celulasDaFamilia || celulasDaFamilia.has(c.id))
   const ehMaterial = motivo === 'Falta de material'
   const proximo = proximoDiaUtil(d.hoje, d.cfg)
   // séries da célula que ainda faltam, as mais urgentes primeiro
   const seriesDaCelula = d.estados
-    .filter((e) => e.peca.celula_id === celulaId && !e.entregueEm)
+    .filter((e) => e.peca.celula_id === celulaId && !e.entregueEm && (!familia || famDe.get(e.peca.serie) === familia))
     .sort((x, y) => (x.peca.lineOn ?? '9999').localeCompare(y.peca.lineOn ?? '9999') || x.peca.serie.localeCompare(y.peca.serie))
     .slice(0, 12)
   // toda parada fica amarrada a uma série do Replan; falta de material também diz o que falta e o que o operador faz
@@ -116,6 +124,16 @@ export default function Paradas() {
         <section className="cartao space-y-4 rounded-2xl p-4" aria-label="Nova parada">
           <h2 className="text-lg font-semibold text-marinho">Registrar nova parada</h2>
           <div>
+            <div className="mb-3"><GrupoPecas valor={familia} aoMudar={(f) => {
+              setFamilia(f); setSerieSel(null); setPostoId(null)
+              if (f) {
+                const cels = new Set(pendentes.filter((e) => famDe.get(e.peca.serie) === f).map((e) => e.peca.celula_id))
+                if (celulaId && !cels.has(celulaId)) {
+                  const primeira = [...minhas, ...todas].find((c) => cels.has(c.id))
+                  if (primeira) setCelulaId(primeira.id)
+                }
+              }
+            }} contagem={contaFam} total={pendentes.length} /></div>
             <div className="rotulo">Célula</div>
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
               {listaCelulas.map((c) => (

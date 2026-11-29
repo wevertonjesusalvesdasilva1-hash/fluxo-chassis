@@ -56,6 +56,8 @@ export interface Dados {
   apontamentos: ApontamentoRow[]
   paradas: ParadaRow[]
   presencas: (Presenca & { id: string })[]
+  /** "Soldando acima do tempo padrão": tempos informados pelo contra-mestre (migração 5). null = tabela ainda não existe */
+  temposInformados: TempoInformado[] | null
   estados: EstadoPeca[]
   agora: Date
   hoje: string
@@ -68,7 +70,21 @@ export interface Dados {
   minParada: (p: Parada) => number
 }
 
-export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas'
+export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados'
+
+export interface TempoInformado {
+  id: string
+  serie: string
+  celula_id: string
+  peca: string
+  etapa: number
+  operacao: string | null
+  minutos: number
+  minutos_padrao: number | null
+  obs: string | null
+  em: string
+  created_by: string | null
+}
 
 const CFG_PADRAO: Dados['cfg'] = {
   horas_dia: 8.4, horas_noite: 7.5, meta: 0.85, virada_dia: '06:35', virada_noite: '18:35',
@@ -99,6 +115,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     apontamentos: [] as ApontamentoRow[],
     paradas: [] as ParadaRow[],
     presencas: [] as (Presenca & { id: string })[],
+    temposInformados: [] as TempoInformado[] | null,
   }))
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
@@ -171,6 +188,14 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
         novo.paradas = await todas<ParadaRow>((x, y) =>
           sb.from('cal_paradas').select('*').or(`data_turno.gte.${desde},fim.is.null`).order('inicio').range(x, y))
       })())
+    if (tem('informados'))
+      tarefas.push((async () => {
+        // sem a migração 5 a tabela não existe: segue sem os tempos informados
+        const { data, error } = await sb.from('cal_tempos_informados').select('*').gte('em', `${desde}T00:00:00Z`).order('em')
+        novo.temposInformados = error ? null : (data ?? []).map((x) => ({
+          ...x, minutos: Number(x.minutos), minutos_padrao: x.minutos_padrao == null ? null : Number(x.minutos_padrao),
+        })) as TempoInformado[]
+      })())
     if (tem('presencas'))
       tarefas.push((async () => {
         novo.presencas = await todas<Presenca & { id: string }>((x, y) =>
@@ -187,7 +212,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
 
   // carga inicial
   useEffect(() => {
-    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas'])
+    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados'])
   }, [carregar])
 
   // tempo real: qualquer mudança recarrega a tabela (com uma pequena espera para juntar rajadas)
@@ -204,7 +229,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       }, 600)
     }
     const mapa: Record<string, Tabela> = {
-      cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas',
+      cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas', cal_tempos_informados: 'informados',
       cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
       cal_dias_extras: 'config',
     }
@@ -238,7 +263,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     hoje,
     turnoAtual: turnoDe(agora, st.cfg),
     aoVivo,
-    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas']),
+    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados']),
     mapaCelulas: new Map(st.celulas.map((c) => [c.id, c])),
     mapaPostos: new Map(st.postos.map((p) => [p.id, p])),
     minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),

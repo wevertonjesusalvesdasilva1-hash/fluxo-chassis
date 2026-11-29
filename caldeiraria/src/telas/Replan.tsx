@@ -1,8 +1,10 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { type EstadoPeca, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias } from '../calculo'
+import { type EstadoPeca, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias, type TempoPadrao } from '../calculo'
+import { familiaDasSeries, GrupoPecas } from '../componentes/GrupoPecas'
+import { InformarTempo, TextoComparacao } from '../tempoInformado'
 import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
-import { type ApontamentoRow, useDados } from '../dados'
+import { type ApontamentoRow, type TempoInformado, useDados } from '../dados'
 import { useAcesso } from '../sessao'
 import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
 import { encerrarParada, PararPeca, registrarParada } from '../paradas'
@@ -33,6 +35,15 @@ export default function Replan() {
   const { aviso, avisar } = useAviso()
   const { concluir, salvando, modal } = useConcluir(avisar)
   const [parar, setParar] = useState<EstadoPeca | null>(null)
+  const [informar, setInformar] = useState<{ e: EstadoPeca; etapa: TempoPadrao } | null>(null)
+  const [familia, setFamiliaSt] = useState<string | null>(() => {
+    try { return localStorage.getItem('cal-replan-familia') || null } catch { return null }
+  })
+  const setFamilia = (f: string | null) => {
+    setFamiliaSt(f)
+    try { localStorage.setItem('cal-replan-familia', f ?? '') } catch { /* ignora */ }
+  }
+  const famDe = useMemo(() => familiaDasSeries(d.series), [d.series])
   async function encerrar(id: string) {
     const erro = await encerrarParada(id)
     if (erro) return avisar({ texto: erro, tom: 'erro' })
@@ -46,12 +57,15 @@ export default function Replan() {
   }
 
   // peças da aba e do dia (antes do filtro de célula)
-  const daAba = useMemo(() => {
+  const daAbaTodas = useMemo(() => {
     const est = d.estados.filter((e) => e.peca.lineOn)
     if (aba === 'atraso') return est.filter((e) => !e.entregueEm && e.peca.lineOn! < d.hoje)
     if (aba === 'entregues') return est.filter((e) => e.entregueEm && (!dia || e.peca.lineOn === dia))
     return est.filter((e) => !e.entregueEm && (dia ? e.peca.lineOn === dia : e.peca.lineOn! >= d.hoje))
   }, [d.estados, d.hoje, aba, dia])
+  const contaFam = new Map<string, number>()
+  for (const e of daAbaTodas) { const f = famDe.get(e.peca.serie) ?? ''; if (f) contaFam.set(f, (contaFam.get(f) ?? 0) + 1) }
+  const daAba = familia ? daAbaTodas.filter((e) => famDe.get(e.peca.serie) === familia) : daAbaTodas
 
   const paradasCel = new Map<string, number>()
   for (const p of d.paradas) if (!p.fim) paradasCel.set(p.celula_id, (paradasCel.get(p.celula_id) ?? 0) + 1)
@@ -65,7 +79,7 @@ export default function Replan() {
     .sort((x, y) => x.peca.lineOn!.localeCompare(y.peca.lineOn!) || x.peca.serie.localeCompare(y.peca.serie))
 
   // contagens das abas (com o filtro de célula), para os números ao lado
-  const doCel = (e: EstadoPeca) => !cel || e.peca.celula_id === cel
+  const doCel = (e: EstadoPeca) => (!cel || e.peca.celula_id === cel) && (!familia || famDe.get(e.peca.serie) === familia)
   const nFaltam = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn && (dia ? e.peca.lineOn === dia : e.peca.lineOn >= d.hoje)).length
   const nAtraso = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn && e.peca.lineOn < d.hoje).length
   const nEntregues = d.estados.filter((e) => doCel(e) && e.entregueEm && (!dia || e.peca.lineOn === dia)).length
@@ -116,6 +130,8 @@ export default function Replan() {
           Replan de {SEM_LONGO[ds(amanha)]} {dataBR(amanha)} atendido{cel ? ' nesta célula' : ''}.
         </p>
       )}
+
+      <GrupoPecas valor={familia} aoMudar={setFamilia} contagem={contaFam} total={daAbaTodas.length} />
 
       {/* células */}
       <div className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-3" role="group" aria-label="Célula">
@@ -176,12 +192,21 @@ export default function Replan() {
               minParada={d.minParada}
               atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
               podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)}
-              aoParar={() => setParar(e)} aoEncerrar={encerrar} />
+              aoParar={() => setParar(e)} aoEncerrar={encerrar}
+              informados={(d.temposInformados ?? []).filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca)}
+              aoInformar={(etapa) => setInformar({ e, etapa })} />
           ))}
           {lista.length > 150 && <p className="text-center text-sm text-slate-500">Mostrando 150 de {lista.length}. Escolha uma célula ou um dia.</p>}
         </div>
       )}
       {modal}
+      {informar && (
+        <InformarTempo e={informar.e} etapa={informar.etapa} aoFechar={() => setInformar(null)} aoSalvar={async (texto) => {
+          setInformar(null)
+          await d.recarregar(['informados'])
+          avisar({ texto: `Tempo informado · ${texto}`, tom: 'ok' })
+        }} />
+      )}
       {parar && (
         <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs, enquanto) => {
           const erro = await registrarParada({
@@ -200,7 +225,9 @@ export default function Replan() {
 
 const SEM_CURTO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar, minParada }: {
+function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar, minParada, informados, aoInformar }: {
+  informados: TempoInformado[]
+  aoInformar: (etapa: TempoPadrao) => void
   aoParar: () => void
   aoEncerrar: (id: string) => void
   paradas: Parada[]
@@ -272,18 +299,30 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
         )}
         {e.proxima && previsto && <p className="mt-1.5 text-sm">{previsto}</p>}
 
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {e.peca.etapas.map((t) => {
+        <div className="mt-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">Fluxo de processos</div>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1.5">
+          {e.peca.etapas.map((t, i) => {
             const feita = e.feitas.has(t.etapa)
             const prox = e.proxima?.etapa === t.etapa
+            const cls = `rounded-lg border px-2 py-1 text-xs font-semibold ${feita ? 'border-verde/40 bg-verde/12 text-verde' : prox ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900 shadow-[0_0_0_3px_rgba(255,194,14,0.25)]' : 'border-dashed border-slate-300 text-slate-500'}`
             return (
-              <span key={t.etapa}
-                className={`rounded-lg border px-2 py-1 text-xs font-semibold ${feita ? 'border-verde/40 bg-verde/12 text-verde' : prox ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900 shadow-[0_0_0_3px_rgba(255,194,14,0.25)]' : 'border-dashed border-slate-300 text-slate-500'}`}>
-                {feita ? '✓ ' : ''}{t.operacao}
+              <span key={t.etapa} className="flex items-center gap-1">
+                {i > 0 && <span className="text-slate-300" aria-hidden>›</span>}
+                {podeEscrever && !feita && t.minutos
+                  ? <button className={`${cls} hover:brightness-95`} title={`Informar o tempo do ${t.operacao}`} onClick={() => aoInformar(t)}>{t.operacao}</button>
+                  : <span className={cls}>{feita ? '✓ ' : ''}{t.operacao}</span>}
               </span>
             )
           })}
         </div>
+        {informados.length > 0 && (
+          <p className="mt-1.5 text-sm"><TextoComparacao t={informados[informados.length - 1]} /></p>
+        )}
+        {e.proxima && podeEscrever && e.proxima.minutos && (
+          <button className="mt-1.5 text-sm font-medium text-azul underline underline-offset-2" onClick={() => aoInformar(e.proxima!)}>
+            ⏱ Soldando acima do tempo padrão? Informar
+          </button>
+        )}
         {atrasos.map((x) => (
           <p key={x.id} className="mt-1.5 text-sm text-vermelho">
             ⚠ {x.operacao} +{duracao(x.minutos_atraso ?? 0)}{x.motivo_atraso ? ` · ${x.motivo_atraso}` : ' · sem motivo'}{x.obs_atraso ? ` (${x.obs_atraso})` : ''}

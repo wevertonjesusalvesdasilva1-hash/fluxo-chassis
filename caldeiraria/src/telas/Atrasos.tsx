@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { type Parada, serieDaParada, somarDias } from '../calculo'
 import { MotivoAtraso, type Pendente } from '../conclusao'
 import { dataBR, dataHora, duracao, useAviso, Vazio } from '../componentes/ui'
-import { type ApontamentoRow, useDados } from '../dados'
+import { type ApontamentoRow, type TempoInformado, useDados } from '../dados'
+import { TextoComparacao } from '../tempoInformado'
 import { useAcesso } from '../sessao'
 import { erroTexto, sb } from '../supabase'
 
@@ -46,8 +47,13 @@ export default function Atrasos() {
 
   // por série
   const filtrados = atrasos.filter((x) => !motivo || (x.motivo_atraso ?? SEM) === motivo)
-  const porSerie = new Map<string, { atrasos: ApontamentoRow[]; paradas: Parada[] }>()
-  const grupo = (serie: string) => porSerie.get(serie) ?? (porSerie.set(serie, { atrasos: [], paradas: [] }), porSerie.get(serie)!)
+  const porSerie = new Map<string, { atrasos: ApontamentoRow[]; paradas: Parada[]; informados: TempoInformado[] }>()
+  const grupo = (serie: string) => porSerie.get(serie) ?? (porSerie.set(serie, { atrasos: [], paradas: [], informados: [] }), porSerie.get(serie)!)
+  // tempos informados pelo contra-mestre acima do padrão ("soldando acima do tempo padrão")
+  if (!motivo) for (const t of d.temposInformados ?? []) {
+    if (t.em.slice(0, 10) < desde || (cel && t.celula_id !== cel) || !t.minutos_padrao || t.minutos <= t.minutos_padrao) continue
+    grupo(t.serie).informados.push(t)
+  }
   for (const x of filtrados) grupo(x.serie).atrasos.push(x)
   // paradas ligadas a uma série (falta de material etc.), no período
   for (const p of d.paradas) {
@@ -55,8 +61,8 @@ export default function Atrasos() {
     if (!sp.serie || !p.data_turno || p.data_turno < desde || (cel && p.celula_id !== cel) || (motivo && p.motivo !== motivo)) continue
     grupo(sp.serie).paradas.push(p)
   }
-  const recente = (g: { atrasos: ApontamentoRow[]; paradas: Parada[] }) =>
-    Math.max(0, ...g.atrasos.map((z) => +new Date(z.em)), ...g.paradas.map((z) => +new Date(z.fim ?? d.agora)))
+  const recente = (g: { atrasos: ApontamentoRow[]; paradas: Parada[]; informados: TempoInformado[] }) =>
+    Math.max(0, ...g.atrasos.map((z) => +new Date(z.em)), ...g.paradas.map((z) => +new Date(z.fim ?? d.agora)), ...g.informados.map((z) => +new Date(z.em)))
   const series = [...porSerie.entries()].sort((x, y) => recente(y[1]) - recente(x[1]))
   const serieInfo = new Map(d.series.map((s) => [s.serie, s]))
   const celulasComAtraso = d.celulas.filter((c) => d.apontamentos.some((x) => (x.minutos_atraso ?? 0) > 0 && x.celula_id === c.id))
@@ -148,6 +154,14 @@ export default function Atrasos() {
                     </span>
                   </div>
                   <div className="mt-2 divide-y divide-slate-100">
+                    {g.informados.map((t) => (
+                      <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                        <span>
+                          <b>{d.mapaCelulas.get(t.celula_id)?.nome}</b> · <TextoComparacao t={t} />
+                          <span className="block text-slate-500">informado {dataHora(t.em)}{t.obs ? ` · ${t.obs}` : ''}</span>
+                        </span>
+                      </div>
+                    ))}
                     {g.paradas.sort((p, q) => p.inicio.localeCompare(q.inicio)).map((p) => {
                       const sp = serieDaParada(p)
                       return (

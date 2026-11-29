@@ -41,7 +41,7 @@ export default function Competicao() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Competição</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Ranking performance</h1>
         <p className="text-slate-500">Quem produz mais, entrega no prazo e não para</p>
       </div>
 
