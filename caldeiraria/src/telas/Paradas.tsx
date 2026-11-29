@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { minutosParados, serieDaParada } from '../calculo'
+import { serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
 import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
@@ -84,7 +84,7 @@ export default function Paradas() {
               <div key={p.id} className="cartao overflow-hidden rounded-2xl border-2 border-vermelho">
                 <div className="flex items-center justify-between gap-3 bg-vermelho px-4 py-2 text-white">
                   <span className="text-[15px] font-extrabold uppercase">⏸ {d.mapaCelulas.get(p.celula_id)?.nome}</span>
-                  <span className="text-xl font-extrabold tabular-nums">{duracao(minutosParados(p, d.agora))}</span>
+                  <span className="text-xl font-extrabold tabular-nums">{duracao(d.minParada(p))}</span>
                 </div>
                 <div className="p-4">
                   {(() => {

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { diaProgramado, ehDiaUtil, minutosParados, resumir } from '../calculo'
+import { diaProgramado, ehDiaUtil, resumir } from '../calculo'
 import { situacaoDosPostos, useCelulaEscolhida } from '../chao'
 import { EscolhaCelula } from '../componentes/EscolhaCelula'
 import { Barra, dataBR, duracao, horas, pct, Selo } from '../componentes/ui'
@@ -82,7 +82,7 @@ export default function TurnoAoVivo() {
           {abertas.map((p) => (
             <Link key={p.id} to="/paradas" className="flex items-center justify-between gap-3 rounded-xl border border-vermelho/30 bg-red-50 px-4 py-3 text-vermelho">
               <span className="font-medium">Parada: {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'célula'} · {p.motivo}</span>
-              <span className="tabular-nums">{duracao(minutosParados(p, d.agora))}</span>
+              <span className="tabular-nums">{duracao(d.minParada(p))}</span>
             </Link>
           ))}
           {(linha?.faltas ?? 0) > 0 && (

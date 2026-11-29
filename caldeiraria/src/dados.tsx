@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   type Apontamento, type Celula, type DiaProgramado, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
   type Posto, type Presenca, type Serie, type TempoPadrao,
-  estadoDaPeca, indexarConcluidas, partesLocais, pecasDaTripa, somarDias, turnoDe,
+  celulaTemNoite, estadoDaPeca, indexarConcluidas, minutosParados, partesLocais, pecasDaTripa, somarDias, turnoDe,
 } from './calculo'
 import { sb, todas } from './supabase'
 
@@ -64,6 +64,8 @@ export interface Dados {
   recarregar: (quais?: Tabela[]) => Promise<void>
   mapaCelulas: Map<string, CelulaRow>
   mapaPostos: Map<string, PostoRow>
+  /** Minutos parados contando só as horas de turno (sem troca de turno, almoço, janta). */
+  minParada: (p: Parada) => number
 }
 
 export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas'
@@ -239,6 +241,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas']),
     mapaCelulas: new Map(st.celulas.map((c) => [c.id, c])),
     mapaPostos: new Map(st.postos.map((p) => [p.id, p])),
+    minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),
   }), [st, estados, agora, hoje, aoVivo, carregar])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>

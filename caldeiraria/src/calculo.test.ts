@@ -312,3 +312,30 @@ describe('série da parada', () => {
     expect(serieDaParada({ obs: obsComOperador(null, '5S') })).toEqual({ serie: null, peca: null, texto: null, enquanto: '5S' })
   })
 })
+
+describe('parada conta só as horas de turno', () => {
+  const t = (s: string) => `${s}-03:00`
+  const par = (ini: string, fim: string | null) => ({ inicio: t(ini), fim: fim ? t(fim) : null, celula_id: LANCA })
+  it('dentro do turno (com hora extra) conta tudo', async () => {
+    const { minutosParados } = await import('./calculo')
+    expect(minutosParados(par('2026-12-01T17:00:00', '2026-12-01T17:35:00'), new Date(), cfg, false)).toBe(35)
+  })
+  it('pula a troca de turno e volta a contar no início do turno seguinte', async () => {
+    const { minutosParados } = await import('./calculo')
+    // parou 17:00 de terça, chegou 08:00 de quarta. Sem noite: 17:00–18:30 (90) + 07:30–08:00 (30)
+    expect(minutosParados(par('2026-12-01T17:00:00', '2026-12-02T08:00:00'), new Date(), cfg, false)).toBe(120)
+    // com turno da noite: + 18:40–00:00 (320) + 01:00–05:40 (280)
+    expect(minutosParados(par('2026-12-01T17:00:00', '2026-12-02T08:00:00'), new Date(), cfg, true)).toBe(720)
+  })
+  it('almoço e fim de semana não contam', async () => {
+    const { minutosParados } = await import('./calculo')
+    expect(minutosParados(par('2026-12-01T11:30:00', '2026-12-01T13:30:00'), new Date(), cfg, false)).toBe(60)
+    // sexta 16:00 até segunda 08:00, sem noite: 16:00–18:30 (150) + 07:30–08:00 (30)
+    expect(minutosParados(par('2026-12-04T16:00:00', '2026-12-07T08:00:00'), new Date(), cfg, false)).toBe(180)
+  })
+  it('parada aberta conta até agora; sem cfg é o relógio corrido', async () => {
+    const { minutosParados } = await import('./calculo')
+    expect(minutosParados(par('2026-12-01T10:00:00', null), new Date(t('2026-12-01T10:45:00')), cfg, false)).toBe(45)
+    expect(minutosParados(par('2026-12-01T17:00:00', '2026-12-02T08:00:00'), new Date())).toBe(900)
+  })
+})

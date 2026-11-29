@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import { minutosParados, resumir, somarDias, type Turno } from '../calculo'
+import { resumir, somarDias, type Turno } from '../calculo'
 import { Barra, Cartao, corClasse, dataBR, duracao, hora, horas, pct, Selo, situacaoInfo, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 
@@ -40,7 +40,7 @@ export default function Painel() {
   const porMotivo = new Map<string, number>()
   const porPosto = new Map<string, number>()
   for (const p of paradasPeriodo) {
-    const m = minutosParados(p, d.agora)
+    const m = d.minParada(p)
     porMotivo.set(p.motivo, (porMotivo.get(p.motivo) ?? 0) + m)
     const k = `${d.mapaCelulas.get(p.celula_id)?.nome ?? '?'} · ${p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome ?? '?' : 'célula'}`
     porPosto.set(k, (porPosto.get(k) ?? 0) + m)
@@ -139,7 +139,7 @@ export default function Painel() {
                     <div className="truncate font-medium">{d.mapaCelulas.get(p.celula_id)?.nome} · {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'célula'}</div>
                     <div className="truncate text-sm text-slate-500">{p.motivo} · desde {hora(p.inicio)}{p.obs ? ` · ${p.obs}` : ''}</div>
                   </div>
-                  <span className="font-semibold tabular-nums text-vermelho">{duracao(minutosParados(p, d.agora))}</span>
+                  <span className="font-semibold tabular-nums text-vermelho">{duracao(d.minParada(p))}</span>
                 </div>
               ))}
             </div>

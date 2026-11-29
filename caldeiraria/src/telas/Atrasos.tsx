@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { minutosParados, type Parada, serieDaParada, somarDias } from '../calculo'
+import { type Parada, serieDaParada, somarDias } from '../calculo'
 import { MotivoAtraso, type Pendente } from '../conclusao'
 import { dataBR, dataHora, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
@@ -40,7 +40,7 @@ export default function Atrasos() {
   for (const p of paradasMat) {
     const c = p.celula_id
     const s = soma(c)
-    mat.set(c, { ...s, parada: s.parada + minutosParados(p, d.agora), paradas: s.paradas + 1 })
+    mat.set(c, { ...s, parada: s.parada + d.minParada(p), paradas: s.paradas + 1 })
   }
   const linhasMat = [...mat.entries()].sort((x, y) => (y[1].atraso + y[1].parada) - (x[1].atraso + x[1].parada))
 
@@ -133,7 +133,7 @@ export default function Atrasos() {
             {series.map(([serie, g]) => {
               const xs = g.atrasos
               const s = serieInfo.get(serie)
-              const parado = g.paradas.reduce((t, p) => t + minutosParados(p, d.agora), 0)
+              const parado = g.paradas.reduce((t, p) => t + d.minParada(p), 0)
               const total = xs.reduce((t, x) => t + (x.minutos_atraso ?? 0), 0) + parado
               return (
                 <div key={serie} className="cartao rounded-2xl p-4">
@@ -153,7 +153,7 @@ export default function Atrasos() {
                       return (
                         <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                           <span>
-                            <b>{d.mapaCelulas.get(p.celula_id)?.nome}</b> · ⏸ parada · <span className="text-vermelho">{duracao(minutosParados(p, d.agora))}</span>
+                            <b>{d.mapaCelulas.get(p.celula_id)?.nome}</b> · ⏸ parada · <span className="text-vermelho">{duracao(d.minParada(p))}</span>
                             {!p.fim && <span className="ml-1.5 rounded bg-vermelho px-1.5 text-xs font-bold text-white">aberta</span>}
                             <span className="block text-slate-500">{dataHora(p.inicio)}{p.fim ? ` até ${dataHora(p.fim)}` : ' · ainda parada'}</span>
                             {sp.enquanto && <span className="block text-slate-700">👷 Operador: {sp.enquanto}</span>}

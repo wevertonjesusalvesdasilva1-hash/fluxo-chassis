@@ -456,11 +456,24 @@ function somar(a: Linha, b: Linha) {
   a.risco += b.risco
 }
 
-/** Minutos de uma parada dentro do período (aberta conta até agora). */
-export function minutosParados(p: Parada, agora: Date): number {
-  const ini = new Date(p.inicio).getTime()
-  const fim = p.fim ? new Date(p.fim).getTime() : agora.getTime()
-  return Math.max(0, (fim - ini) / 60000)
+/**
+ * Minutos de uma parada (aberta conta até agora). Com `cfg`, conta só as horas de turno
+ * (inclusive hora extra): troca de turno, almoço, janta e fim de semana não programado não contam.
+ */
+export function minutosParados(
+  p: Pick<Parada, 'inicio' | 'fim' | 'celula_id'>, agora: Date,
+  cfg?: Pick<Config, 'feriados' | 'dias_extras' | 'programados'> & { periodos?: PeriodoTurno[] }, temNoite = true,
+): number {
+  const ini = new Date(p.inicio)
+  const fim = p.fim ? new Date(p.fim) : agora
+  if (fim <= ini) return 0
+  if (!cfg) return (fim.getTime() - ini.getTime()) / 60000
+  return minutosProdutivos(ini, fim, cfg, p.celula_id, temNoite, true)
+}
+
+/** A célula tem gente no turno da noite? (a noite só conta para quem trabalha nela) */
+export function celulaTemNoite(colaboradores: Pick<Colaborador, 'ativo' | 'turno' | 'celula_id'>[], celulaId: string): boolean {
+  return colaboradores.some((c) => c.ativo && c.turno === 'NOITE' && c.celula_id === celulaId)
 }
 
 /**
@@ -539,7 +552,7 @@ export function resumir(args: {
   for (const p of args.paradas) {
     if (!noPeriodo(p.data_turno, p.turno) && p.fim) continue
     const l = linha(p.celula_id)
-    if (noPeriodo(p.data_turno, p.turno)) l.horasParadas += minutosParados(p, agora) / 60
+    if (noPeriodo(p.data_turno, p.turno)) l.horasParadas += minutosParados(p, agora, cfg, celulaTemNoite(args.colaboradores, p.celula_id)) / 60
     if (!p.fim) l.paradasAbertas += 1
   }
 
@@ -613,6 +626,11 @@ export const PERIODOS_PADRAO: PeriodoTurno[] = [
   { inicio: '20:40', fim: '00:00', turno: 'NOITE', tipo: 'Normal' },
   { inicio: '01:00', fim: '05:40', turno: 'NOITE', tipo: 'Normal', dia_seguinte: true },
 ]
+/** Hora extra padrão (aba TURNOS): entra só na contagem de paradas. */
+export const PERIODOS_HE_PADRAO: PeriodoTurno[] = [
+  { inicio: '16:30', fim: '18:30', turno: 'DIA', tipo: 'HE dia' },
+  { inicio: '18:40', fim: '20:40', turno: 'NOITE', tipo: 'HE noite' },
+]
 
 const MIN = 60000
 // São Paulo não tem horário de verão desde 2019: -03:00 fixo.
@@ -626,9 +644,10 @@ const instante = (data: string, hhmm: string) => new Date(`${data}T${hhmm.slice(
 export function janelasProdutivas(
   de: number, ate: number,
   cfg: Pick<Config, 'feriados' | 'dias_extras' | 'programados'> & { periodos?: PeriodoTurno[] },
-  celulaId: string, temNoite: boolean,
+  celulaId: string, temNoite: boolean, incluirHoraExtra = false,
 ): [number, number][] {
-  const periodos = (cfg.periodos?.length ? cfg.periodos : PERIODOS_PADRAO).filter((p) => !p.tipo || /normal/i.test(p.tipo))
+  const todos = cfg.periodos?.length ? cfg.periodos : [...PERIODOS_PADRAO, ...PERIODOS_HE_PADRAO]
+  const periodos = todos.filter((p) => incluirHoraExtra || !p.tipo || /normal/i.test(p.tipo))
   const out: [number, number][] = []
   let dia = somarDias(partesLocais(new Date(de)).data, -1)
   const ultimo = partesLocais(new Date(ate)).data
@@ -651,10 +670,18 @@ export function janelasProdutivas(
   return out.sort((x, y) => x[0] - y[0])
 }
 
-/** Minutos produtivos entre dois instantes. */
-export function minutosProdutivos(de: Date, ate: Date, cfg: Parameters<typeof janelasProdutivas>[2], celulaId: string, temNoite: boolean): number {
+/** Minutos produtivos entre dois instantes (hora extra só se pedido, como nas paradas). */
+export function minutosProdutivos(de: Date, ate: Date, cfg: Parameters<typeof janelasProdutivas>[2], celulaId: string, temNoite: boolean, incluirHoraExtra = false): number {
   if (ate <= de) return 0
-  return janelasProdutivas(de.getTime(), ate.getTime(), cfg, celulaId, temNoite).reduce((s, [a, b]) => s + (b - a) / MIN, 0)
+  // janelas que se sobrepõem (períodos sobrepostos na planilha) contam uma vez só
+  let total = 0
+  let ate0 = -Infinity
+  for (const [a, b] of janelasProdutivas(de.getTime(), ate.getTime(), cfg, celulaId, temNoite, incluirHoraExtra)) {
+    const ini = Math.max(a, ate0)
+    if (b > ini) total += (b - ini) / MIN
+    ate0 = Math.max(ate0, b)
+  }
+  return total
 }
 
 /** Instante em que se completam `minutos` produtivos a partir de `de`. */
