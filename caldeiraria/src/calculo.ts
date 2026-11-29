@@ -117,6 +117,7 @@ export interface Parada {
   celula_id: string
   serie?: string | null // série parada (migração 4); sem a coluna, vem no início da observação
   peca?: string | null
+  enquanto?: string | null // o que o operador faz enquanto parado; sem a coluna, vem no fim da observação
   posto_id: string | null
   motivo: string
   inicio: string
@@ -730,12 +731,33 @@ export function furaFila(e: EstadoPeca, estados: EstadoPeca[], hoje: string, pro
 
 const PREFIXO = /^Série (\S+)(?: · ([^·]+?))?(?: · (.*))?$/
 
-/** Série, peça e "o que falta" de uma parada (da coluna ou do texto da observação). */
-export function serieDaParada(p: { serie?: string | null; peca?: string | null; obs?: string | null }): { serie: string | null; peca: string | null; texto: string | null } {
-  if (p.serie) return { serie: p.serie, peca: p.peca ?? null, texto: p.obs ?? null }
-  const m = (p.obs ?? '').match(PREFIXO)
-  if (m) return { serie: m[1], peca: m[2]?.trim() ?? null, texto: m[3]?.trim() || null }
-  return { serie: null, peca: null, texto: p.obs ?? null }
+const OPERADOR = ' · Operador: '
+
+/** Série, peça, "o que falta" e o que o operador faz, de uma parada (das colunas ou do texto da observação). */
+export function serieDaParada(p: { serie?: string | null; peca?: string | null; obs?: string | null; enquanto?: string | null }): {
+  serie: string | null; peca: string | null; texto: string | null; enquanto: string | null
+} {
+  let obs = p.obs ?? ''
+  let enquanto = p.enquanto ?? null
+  const i = obs.indexOf(OPERADOR)
+  if (i >= 0) {
+    enquanto = enquanto ?? (obs.slice(i + OPERADOR.length).trim() || null)
+    obs = obs.slice(0, i)
+  }
+  if (obs.startsWith('Operador: ')) {
+    enquanto = enquanto ?? (obs.slice(10).trim() || null)
+    obs = ''
+  }
+  if (p.serie) return { serie: p.serie, peca: p.peca ?? null, texto: obs || null, enquanto }
+  const m = obs.match(PREFIXO)
+  if (m) return { serie: m[1], peca: m[2]?.trim() ?? null, texto: m[3]?.trim() || null, enquanto }
+  return { serie: null, peca: null, texto: obs || null, enquanto }
+}
+
+/** Observação com o que o operador faz no fim, para quando a coluna `enquanto` ainda não existe. */
+export function obsComOperador(obs: string | null, enquanto: string | null): string | null {
+  if (!enquanto) return obs
+  return obs ? `${obs}${OPERADOR}${enquanto}` : `Operador: ${enquanto}`
 }
 
 /** Observação com a série na frente, para quando a coluna `serie` ainda não existe. */

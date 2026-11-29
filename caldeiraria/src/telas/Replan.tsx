@@ -183,9 +183,9 @@ export default function Replan() {
       )}
       {modal}
       {parar && (
-        <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs) => {
+        <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs, enquanto) => {
           const erro = await registrarParada({
-            celula_id: parar.peca.celula_id, posto_id: null, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca,
+            celula_id: parar.peca.celula_id, posto_id: null, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca, enquanto,
           })
           if (erro) return avisar({ texto: erro, tom: 'erro' })
           setParar(null)
@@ -238,6 +238,7 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
         <div key={p.id} className="flex items-center justify-between gap-3 border-b-2 border-vermelho bg-red-50 px-4 py-2 text-[15px] font-bold text-vermelho">
           <span className="min-w-0">
             <span className="block break-words">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''}</span>
+            {serieDaParada(p).enquanto && <span className="block text-sm font-semibold text-slate-700">👷 Operador: {serieDaParada(p).enquanto}</span>}
             <span className="block text-sm font-semibold tabular-nums">há {duracao(minutosParados(p, agora))}</span>
           </span>
           {podeEscrever && (

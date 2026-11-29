@@ -156,6 +156,7 @@ export default function Atrasos() {
                             <b>{d.mapaCelulas.get(p.celula_id)?.nome}</b> · ⏸ parada · <span className="text-vermelho">{duracao(minutosParados(p, d.agora))}</span>
                             {!p.fim && <span className="ml-1.5 rounded bg-vermelho px-1.5 text-xs font-bold text-white">aberta</span>}
                             <span className="block text-slate-500">{dataHora(p.inicio)}{p.fim ? ` até ${dataHora(p.fim)}` : ' · ainda parada'}</span>
+                            {sp.enquanto && <span className="block text-slate-700">👷 Operador: {sp.enquanto}</span>}
                           </span>
                           <span className={`rounded-lg px-2 py-1 font-medium ${p.motivo === MATERIAL ? 'bg-ambar/12 text-ambar' : 'bg-vermelho/10 text-vermelho'}`}>
                             {p.motivo}{sp.texto ? ` · ${sp.texto}` : ''}

@@ -299,10 +299,16 @@ describe('prioridade e peça errada', () => {
 describe('série da parada', () => {
   it('lê da coluna ou do texto da observação', async () => {
     const { serieDaParada, obsComSerie } = await import('./calculo')
-    expect(serieDaParada({ serie: 'B1', peca: 'LANÇA PC', obs: 'Scase' })).toEqual({ serie: 'B1', peca: 'LANÇA PC', texto: 'Scase' })
+    expect(serieDaParada({ serie: 'B1', peca: 'LANÇA PC', obs: 'Scase', enquanto: '5S' })).toEqual({ serie: 'B1', peca: 'LANÇA PC', texto: 'Scase', enquanto: '5S' })
     const obs = obsComSerie('B13296', 'LANÇA PC', 'chapa 12,7')
     expect(obs).toBe('Série B13296 · LANÇA PC · chapa 12,7')
-    expect(serieDaParada({ obs })).toEqual({ serie: 'B13296', peca: 'LANÇA PC', texto: 'chapa 12,7' })
-    expect(serieDaParada({ obs: 'Falta Scase' })).toEqual({ serie: null, peca: null, texto: 'Falta Scase' })
+    expect(serieDaParada({ obs })).toEqual({ serie: 'B13296', peca: 'LANÇA PC', texto: 'chapa 12,7', enquanto: null })
+    expect(serieDaParada({ obs: 'Falta Scase' })).toEqual({ serie: null, peca: null, texto: 'Falta Scase', enquanto: null })
+    // sem as colunas: série na frente e o que o operador faz no fim
+    const { obsComOperador } = await import('./calculo')
+    const tudo = obsComOperador(obsComSerie('B1', 'LANÇA PC', 'Scase'), 'Treinamento: SAW')
+    expect(tudo).toBe('Série B1 · LANÇA PC · Scase · Operador: Treinamento: SAW')
+    expect(serieDaParada({ obs: tudo })).toEqual({ serie: 'B1', peca: 'LANÇA PC', texto: 'Scase', enquanto: 'Treinamento: SAW' })
+    expect(serieDaParada({ obs: obsComOperador(null, '5S') })).toEqual({ serie: null, peca: null, texto: null, enquanto: '5S' })
   })
 })

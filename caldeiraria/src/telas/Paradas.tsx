@@ -6,7 +6,7 @@ import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
 
-import { encerrarParada, MOTIVOS, registrarParada } from '../paradas'
+import { CampoOperador, encerrarParada, MOTIVOS, registrarParada, textoOperador } from '../paradas'
 export { MOTIVOS }
 
 export default function Paradas() {
@@ -18,6 +18,7 @@ export default function Paradas() {
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
   const [serieSel, setSerieSel] = useState<{ serie: string; peca: string } | null>(null)
+  const [operador, setOperador] = useState<{ atividade: string | null; detalhe: string }>({ atividade: null, detalhe: '' })
   const [salvando, setSalvando] = useState(false)
   const { aviso, avisar } = useAviso()
 
@@ -36,7 +37,7 @@ export default function Paradas() {
     .filter((e) => e.peca.celula_id === celulaId && !e.entregueEm)
     .sort((x, y) => (x.peca.lineOn ?? '9999').localeCompare(y.peca.lineOn ?? '9999') || x.peca.serie.localeCompare(y.peca.serie))
     .slice(0, 12)
-  const podeRegistrar = !!motivo && (!ehMaterial || (!!serieSel && obs.trim().length > 1))
+  const podeRegistrar = !!motivo && (!ehMaterial || (!!serieSel && obs.trim().length > 1 && !!operador.atividade))
 
   async function encerrar(id: string) {
     const erro = await encerrarParada(id)
@@ -52,13 +53,14 @@ export default function Paradas() {
     setSalvando(true)
     const erro = await registrarParada({
       celula_id: celulaId!, posto_id: p?.real?.id ?? null, motivo, obs: texto,
-      serie: serieSel?.serie ?? null, peca: serieSel?.peca ?? null,
+      serie: serieSel?.serie ?? null, peca: serieSel?.peca ?? null, enquanto: textoOperador(operador),
     })
     setSalvando(false)
     if (erro) return avisar({ texto: erro, tom: 'erro' })
     setMotivo(null)
     setObs('')
     setSerieSel(null)
+    setOperador({ atividade: null, detalhe: '' })
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada registrada', tom: 'ok' })
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -91,6 +93,7 @@ export default function Paradas() {
                       <>
                         {sp.serie && <div className="text-2xl font-extrabold text-slate-900">{sp.serie}<span className="ml-2 text-[15px] font-normal text-slate-500">{sp.peca}</span></div>}
                         <div className="text-lg font-bold text-slate-900">{p.motivo}{sp.texto ? <span className="text-vermelho">: {sp.texto}</span> : null}</div>
+                        {sp.enquanto && <div className="mt-0.5 text-[15px] font-semibold text-slate-800">👷 Operador: {sp.enquanto}</div>}
                         <div className="text-[15px] text-slate-600">
                           {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'Célula inteira'} · desde {hora(p.inicio)}
                         </div>
@@ -165,6 +168,7 @@ export default function Paradas() {
               <p className="mt-1 text-sm text-ambar">Para falta de material, escolha a série e diga o que falta.</p>
             )}
           </div>
+          {motivo && <CampoOperador obrigatorio={ehMaterial} valor={operador} aoMudar={setOperador} />}
           <button className="btn-alerta w-full text-base" disabled={!podeRegistrar || salvando} onClick={registrar}>
             {salvando ? 'Salvando…' : 'Registrar parada'}
           </button>

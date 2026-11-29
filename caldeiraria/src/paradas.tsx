@@ -1,6 +1,6 @@
 // Registrar e encerrar parada, usado na tela Paradas e direto no cartão do Replan.
 import { useState } from 'react'
-import { type EstadoPeca, obsComSerie } from './calculo'
+import { type EstadoPeca, obsComOperador, obsComSerie } from './calculo'
 import { Modal } from './componentes/ui'
 import { erroTexto, sb } from './supabase'
 
@@ -9,7 +9,15 @@ export const MOTIVOS = [
   'Qualidade/retrabalho', 'Sem operador', 'Setup/troca de modelo', 'Outro',
 ] as const
 
-/** Grava a parada. Sem a migração 4 (coluna serie), a série vai na frente da observação. */
+/** O que o operador faz enquanto a peça não chega (ele não fica parado). */
+export const ATIVIDADES = [
+  'Adiantar outra peça', '5S / organização', 'Treinamento', 'Ajudar outro posto', 'Manutenção preventiva', 'Outro',
+] as const
+
+/**
+ * Grava a parada. Sem a migração 4 (colunas serie/peca/enquanto), a série vai na frente da
+ * observação e o que o operador faz vai no fim.
+ */
 export async function registrarParada(p: {
   celula_id: string
   posto_id: string | null
@@ -17,14 +25,48 @@ export async function registrarParada(p: {
   obs: string | null
   serie: string | null
   peca: string | null
+  enquanto?: string | null
 }): Promise<string | null> {
   const base = { celula_id: p.celula_id, posto_id: p.posto_id, motivo: p.motivo }
-  let { error } = await sb.from('cal_paradas').insert(
-    p.serie ? { ...base, obs: p.obs, serie: p.serie, peca: p.peca } : { ...base, obs: p.obs })
-  if (error && p.serie && /serie|peca|column/i.test(error.message))
-    ({ error } = await sb.from('cal_paradas').insert({ ...base, obs: obsComSerie(p.serie, p.peca, p.obs) }))
+  const extras: Record<string, string | null> = {}
+  if (p.serie) { extras.serie = p.serie; extras.peca = p.peca }
+  if (p.enquanto) extras.enquanto = p.enquanto
+  let { error } = await sb.from('cal_paradas').insert({ ...base, obs: p.obs, ...extras })
+  if (error && Object.keys(extras).length && /serie|peca|enquanto|column/i.test(error.message)) {
+    const obs = obsComOperador(p.serie ? obsComSerie(p.serie, p.peca, p.obs) : p.obs, p.enquanto ?? null)
+    ;({ error } = await sb.from('cal_paradas').insert({ ...base, obs }))
+  }
   return error ? erroTexto(error) : null
 }
+
+/** Escolha do que o operador vai fazer + detalhe. Devolve o texto pronto (ou '' se nada escolhido). */
+export function CampoOperador({ obrigatorio, valor, aoMudar }: {
+  obrigatorio: boolean
+  valor: { atividade: string | null; detalhe: string }
+  aoMudar: (v: { atividade: string | null; detalhe: string }) => void
+}) {
+  return (
+    <div>
+      <div className="rotulo">{obrigatorio ? 'O que o operador vai fazer enquanto isso?' : 'O que o operador vai fazer? (opcional)'}</div>
+      <div className="grid grid-cols-2 gap-2">
+        {ATIVIDADES.map((x) => (
+          <button key={x} type="button" onClick={() => aoMudar({ ...valor, atividade: valor.atividade === x ? null : x })}
+            className={`${valor.atividade === x ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900' : 'border-slate-300 bg-white text-slate-700'} chip justify-center text-center`}>
+            {x}
+          </button>
+        ))}
+      </div>
+      {valor.atividade && (
+        <input className="campo mt-2" value={valor.detalhe} maxLength={200} onChange={(e) => aoMudar({ ...valor, detalhe: e.target.value })}
+          placeholder={valor.atividade === 'Adiantar outra peça' ? 'Qual? Ex.: B21007 TW' : valor.atividade === 'Treinamento' ? 'Qual treinamento?' : 'Detalhe (opcional)'} />
+      )}
+      {obrigatorio && !valor.atividade && <p className="mt-1 text-sm text-ambar">Com falta de peça o operador não fica parado: diga o que ele vai fazer.</p>}
+    </div>
+  )
+}
+
+export const textoOperador = (v: { atividade: string | null; detalhe: string }) =>
+  v.atividade ? (v.detalhe.trim() ? `${v.atividade}: ${v.detalhe.trim()}` : v.atividade) : null
 
 export async function encerrarParada(id: string): Promise<string | null> {
   const { error } = await sb.from('cal_paradas').update({ fim: new Date().toISOString() }).eq('id', id)
@@ -35,13 +77,14 @@ export async function encerrarParada(id: string): Promise<string | null> {
 export function PararPeca({ e, aoFechar, aoSalvar }: {
   e: EstadoPeca
   aoFechar: () => void
-  aoSalvar: (motivo: string, obs: string) => Promise<void>
+  aoSalvar: (motivo: string, obs: string, enquanto: string | null) => Promise<void>
 }) {
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
+  const [operador, setOperador] = useState<{ atividade: string | null; detalhe: string }>({ atividade: null, detalhe: '' })
   const [salvando, setSalvando] = useState(false)
   const material = motivo === 'Falta de material'
-  const pode = !!motivo && (!material || obs.trim().length > 1)
+  const pode = !!motivo && (!material || (obs.trim().length > 1 && !!operador.atividade))
   return (
     <Modal titulo={`Parar ${e.peca.serie}`} aoFechar={aoFechar}>
       <p className="mb-3 text-[15px] text-slate-600">{e.peca.modelo} · {e.peca.peca}{e.proxima ? ` · em ${e.proxima.operacao}` : ''}</p>
@@ -55,8 +98,9 @@ export function PararPeca({ e, aoFechar, aoSalvar }: {
       <input id="obs-parar" className="campo" value={obs} onChange={(x) => setObs(x.target.value)} maxLength={300}
         placeholder={material ? 'Ex.: Scase, chapa 12,7, kit de fixação' : ''} />
       {material && obs.trim().length < 2 && <p className="mt-1 text-sm text-ambar">Diga o que falta.</p>}
+      {motivo && <div className="mt-4"><CampoOperador obrigatorio={material} valor={operador} aoMudar={setOperador} /></div>}
       <button className="btn-alerta mt-4 w-full text-base" disabled={!pode || salvando}
-        onClick={async () => { setSalvando(true); await aoSalvar(motivo!, obs.trim()); setSalvando(false) }}>
+        onClick={async () => { setSalvando(true); await aoSalvar(motivo!, obs.trim(), textoOperador(operador)); setSalvando(false) }}>
         {salvando ? 'Salvando…' : '⏸ Registrar parada'}
       </button>
     </Modal>
