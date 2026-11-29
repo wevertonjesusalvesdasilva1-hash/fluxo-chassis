@@ -30,11 +30,6 @@ export default function Presenca() {
     return c.celula_id !== celulaId && p?.status === 'remanejado' && p.remanejado_para_posto && idsPostos.has(p.remanejado_para_posto)
   })
   const disp = horasDisponiveis(data, turno, d.colaboradores, d.presencas, d.mapaPostos, d.mapaCelulas, d.cfg).get(celulaId)
-  const deck = d.colaboradores.filter((c) => {
-    const cel = c.celula_id ? d.mapaCelulas.get(c.celula_id) : undefined
-    const p = pres.get(c.id)
-    return c.ativo && c.turno === turno && cel?.tipo === 'deck' && (!p || p.status === 'presente')
-  })
 
   async function marcar(c: ColaboradorRow, status: 'presente' | 'faltou' | 'remanejado', posto?: string) {
     const { error } = await sb.from('cal_presencas').upsert(
@@ -120,7 +115,6 @@ export default function Presenca() {
             faltante={cobrir}
             postoSugerido={postoDo(cobrir)?.real?.id ?? null}
             postos={postos.filter((p) => p.real).map((p) => ({ id: p.real!.id, nome: p.nome }))}
-            deck={deck}
             outros={d.colaboradores.filter((c) => c.ativo && c.turno === turno && c.celula_id !== celulaId && (!pres.get(c.id) || pres.get(c.id)!.status === 'presente'))}
             aoRemanejar={async (pessoa, posto) => {
               await marcar(pessoa, 'remanejado', posto)
@@ -135,11 +129,10 @@ export default function Presenca() {
   )
 }
 
-function Cobertura({ faltante, postoSugerido, postos, deck, outros, aoRemanejar }: {
+function Cobertura({ faltante, postoSugerido, postos, outros, aoRemanejar }: {
   faltante: ColaboradorRow
   postoSugerido: string | null
   postos: { id: string; nome: string }[]
-  deck: ColaboradorRow[]
   outros: ColaboradorRow[]
   aoRemanejar: (pessoa: ColaboradorRow, posto: string) => void
 }) {
@@ -159,19 +152,7 @@ function Cobertura({ faltante, postoSugerido, postos, deck, outros, aoRemanejar 
         </div>
       </div>
       <div>
-        <div className="rotulo">Sugestão: soldadores do DECK no turno</div>
-        {deck.length === 0 ? <Vazio>Ninguém disponível no DECK.</Vazio> : (
-          <div className="space-y-2">
-            {deck.map((c) => (
-              <button key={c.id} disabled={!posto} onClick={() => aoRemanejar(c, posto!)} className="btn-sec w-full justify-between">
-                <span>{c.nome}</span><span className="text-sm text-azul">Remanejar</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div>
-        <label className="rotulo" htmlFor="busca-cobre">Ou outra pessoa do turno</label>
+        <label className="rotulo" htmlFor="busca-cobre">Quem vai cobrir?</label>
         <input id="busca-cobre" className="campo" placeholder="Digite o nome" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <div className="mt-2 space-y-2">
           {lista.map((c) => (
