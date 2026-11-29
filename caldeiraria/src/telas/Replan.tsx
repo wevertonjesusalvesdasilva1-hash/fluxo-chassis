@@ -143,7 +143,7 @@ export default function Replan() {
           {lista.slice(0, 150).map((e) => (
             <CartaoPeca key={e.peca.chave} e={e} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''}
               mostrarCelula={!cel} hoje={d.hoje}
-              previsto={e.proxima ? <TextoPrevisto p={previstoDa(d, e)} agora={d.agora} /> : null}
+              previsto={(() => { const pv = e.proxima ? previstoDa(d, e) : null; return pv ? <TextoPrevisto p={pv} agora={d.agora} /> : null })()}
               atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
               podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)} />
           ))}
@@ -174,6 +174,11 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, previsto, atrasos, pod
         <div className="min-w-0">
           <div className="text-lg font-semibold text-slate-900">{e.peca.serie} <span className="font-normal text-slate-500">· {e.peca.modelo}</span></div>
           <div className="text-sm text-slate-500">{mostrarCelula ? `${nomeCelula} · ` : ''}{e.peca.peca}</div>
+          {e.peca.anterior && e.peca.lineOn && e.peca.anterior !== e.peca.lineOn && (
+            e.peca.anterior > e.peca.lineOn
+              ? <span className="mt-1 inline-block rounded-md bg-azul/10 px-1.5 py-0.5 text-xs font-semibold text-azul">⬆ Antecipada de {dataBR(e.peca.anterior)}</span>
+              : <span className="mt-1 inline-block rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-600">⬇ Adiada de {dataBR(e.peca.anterior)}</span>
+          )}
         </div>
         <div className={`shrink-0 text-right text-sm ${atrasada ? 'font-semibold text-vermelho' : 'text-slate-600'}`}>
           Replan {dataBR(e.peca.lineOn)}

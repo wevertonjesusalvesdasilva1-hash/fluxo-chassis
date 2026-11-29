@@ -250,3 +250,21 @@ describe('tempo produtivo, previsto e atraso', () => {
     expect(toleranciaAtraso(300)).toBe(30)
   })
 })
+
+describe('replan antecipado ou adiado', () => {
+  it('antecipada em cima da hora é cobrada pela data antiga', async () => {
+    const { prazoDaPeca } = await import('./calculo')
+    // puxada de quinta 03/12 para terça 01/12, mudança feita segunda 30/11 (dia útil anterior) -> cobra 03/12
+    expect(prazoDaPeca({ lineOn: '2026-12-01', anterior: '2026-12-03', mudouEm: '2026-11-30T15:00:00-03:00' }, cfg)).toBe('2026-12-03')
+    // mudança no próprio dia -> cobra 03/12
+    expect(prazoDaPeca({ lineOn: '2026-12-01', anterior: '2026-12-03', mudouEm: '2026-12-01T08:00:00-03:00' }, cfg)).toBe('2026-12-03')
+    // mudança com folga (sexta 27/11) -> vale a nova data
+    expect(prazoDaPeca({ lineOn: '2026-12-01', anterior: '2026-12-03', mudouEm: '2026-11-27T10:00:00-03:00' }, cfg)).toBe('2026-12-01')
+    // segunda 07/12 antecipada, mudança na sexta 04/12 (dia útil anterior, fim de semana no meio) -> cobra a antiga
+    expect(prazoDaPeca({ lineOn: '2026-12-07', anterior: '2026-12-09', mudouEm: '2026-12-04T16:00:00-03:00' }, cfg)).toBe('2026-12-09')
+    // adiada: sempre a data nova
+    expect(prazoDaPeca({ lineOn: '2026-12-05', anterior: '2026-12-01', mudouEm: '2026-12-01T08:00:00-03:00' }, cfg)).toBe('2026-12-05')
+    // sem histórico
+    expect(prazoDaPeca({ lineOn: '2026-12-01', anterior: null, mudouEm: null }, cfg)).toBe('2026-12-01')
+  })
+})

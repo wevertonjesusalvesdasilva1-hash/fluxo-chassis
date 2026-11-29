@@ -1,7 +1,7 @@
 // Placar da competição: indicadores e pontos por equipe e por contra-mestre (equipe × turno).
 import {
   type Apontamento, type Celula, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
-  type Posto, type Presenca, type Turno, minutosProdutivos, partesLocais, resumir, somarDias,
+  type Posto, type Presenca, type Turno, minutosProdutivos, partesLocais, prazoDaPeca, resumir, somarDias,
 } from './calculo'
 
 export interface Indicadores {
@@ -103,7 +103,8 @@ export function placar(b: Base): { equipes: Indicadores[]; contraMestres: Indica
     if (!noPeriodo(data)) continue
     entregas.push({
       celula: e.peca.celula_id, turno: ap?.turno ?? null, data,
-      noPrazo: !!e.peca.lineOn && partesLocais(new Date(e.entregueEm)).data <= e.peca.lineOn,
+      // antecipada em cima da hora é cobrada pela data antiga
+      noPrazo: !!e.peca.lineOn && partesLocais(new Date(e.entregueEm)).data <= prazoDaPeca(e.peca, b.cfg)!,
     })
   }
 

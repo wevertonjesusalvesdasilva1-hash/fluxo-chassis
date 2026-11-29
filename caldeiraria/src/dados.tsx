@@ -148,9 +148,11 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       })())
     if (tem('series'))
       tarefas.push((async () => {
-        novo.series = await todas<Serie>((a, b) =>
-          sb.from('series').select('serie,modelo,line_on,line_on_replanejado,familia_maquina,na_tripa')
-            .not('na_tripa', 'is', null).order('serie').range(a, b))
+        const base = 'serie,modelo,line_on,line_on_replanejado,familia_maquina,na_tripa'
+        const ler = (cols: string) => todas<Serie>((a, b) =>
+          sb.from('series').select(cols).not('na_tripa', 'is', null).order('serie').range(a, b) as unknown as PromiseLike<{ data: Serie[] | null; error: unknown }>)
+        // colunas do histórico do replan vêm da migração 3; sem ela, segue sem o histórico
+        novo.series = await ler(`${base},replan_anterior,replan_mudou_em`).catch(() => ler(base))
       })())
     if (tem('apontamentos'))
       tarefas.push((async () => {

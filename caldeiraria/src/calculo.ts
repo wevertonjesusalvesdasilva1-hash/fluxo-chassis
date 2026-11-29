@@ -85,6 +85,8 @@ export interface Serie {
   line_on_replanejado: string | null
   familia_maquina: string | null
   na_tripa: boolean | null
+  replan_anterior?: string | null // data que valia antes da última mudança (migração 3)
+  replan_mudou_em?: string | null
 }
 
 export interface Apontamento {
@@ -179,6 +181,26 @@ export function proximoDiaUtil(data: string, cfg: Pick<Config, 'feriados' | 'dia
   return d
 }
 
+/** Dia útil imediatamente antes de `data`. */
+export function diaUtilAnterior(data: string, cfg: Pick<Config, 'feriados' | 'dias_extras'>): string {
+  let d = somarDias(data, -1)
+  for (let i = 0; i < 15 && !ehDiaUtil(d, cfg); i++) d = somarDias(d, -1)
+  return d
+}
+
+/**
+ * Prazo para cobrar a entrega: o replan (ou line-on). Se a máquina foi antecipada em cima da hora
+ * (mudou no dia útil anterior à nova data, ou depois), cobra pela data antiga.
+ */
+export function prazoDaPeca(p: Pick<Peca, 'lineOn' | 'anterior' | 'mudouEm'>, cfg: Pick<Config, 'feriados' | 'dias_extras'>): string | null {
+  if (!p.lineOn) return null
+  if (p.anterior && p.mudouEm && p.anterior > p.lineOn) {
+    const mudou = partesLocais(new Date(p.mudouEm)).data
+    if (mudou >= diaUtilAnterior(p.lineOn, cfg)) return p.anterior
+  }
+  return p.lineOn
+}
+
 /** Dias úteis entre duas datas, inclusive. */
 export function diasUteis(de: string, ate: string, cfg: Pick<Config, 'feriados' | 'dias_extras'>): string[] {
   const out: string[] = []
@@ -208,6 +230,8 @@ export interface Peca {
   peca: string
   etapas: TempoPadrao[] // em ordem
   lineOn: string | null // replanejado quando houver
+  anterior: string | null // replan anterior (antecipada se anterior > lineOn, adiada se <)
+  mudouEm: string | null
 }
 
 /** Line-on que vale: o replanejado quando houver. */
@@ -251,6 +275,8 @@ export function pecasDaTripa(series: Serie[], tempos: TempoPadrao[]): Peca[] {
         peca: etapas[0].peca,
         etapas,
         lineOn: lineOnEfetivo(s),
+        anterior: s.replan_anterior ?? null,
+        mudouEm: s.replan_mudou_em ?? null,
       })
     }
   }
