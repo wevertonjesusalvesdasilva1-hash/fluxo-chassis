@@ -173,3 +173,31 @@ describe('sábado trabalhado', () => {
     expect(resumir({ ...base, apontamentos: [sab] }).total.horasDisponiveis).toBeCloseTo(8.4)
   })
 })
+
+describe('fim de semana programado', () => {
+  const cols: Colaborador[] = [
+    { id: 'a', nome: 'A', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+    { id: 'n', nome: 'N', celula_id: LANCA, turno: 'NOITE', ativo: true, horas_liquidas: null, posto_funcao: null },
+    { id: 'r', nome: 'R', celula_id: ROBOS, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+  ]
+  const base = {
+    periodo: { de: '2026-12-05', ate: '2026-12-05', turno: null }, agora: new Date('2026-12-06T12:00:00Z'),
+    celulas, equipes: [], colaboradores: cols, presencas: [], postos: [], apontamentos: [], paradas: [], estados: [],
+  }
+  const disp = (r: ReturnType<typeof resumir>, id: string) => r.celulas.find((c) => c.id === id)!.horasDisponiveis
+  it('sábado sem programação não tem capacidade', () => {
+    const r = resumir({ ...base, cfg })
+    expect(disp(r, LANCA)).toBe(0)
+    expect(disp(r, ROBOS)).toBe(0)
+  })
+  it('sábado programado só para a LANÇA no turno dia', () => {
+    const r = resumir({ ...base, cfg: { ...cfg, programados: [{ data: '2026-12-05', turno: 'DIA', celulas: [LANCA] }] } })
+    expect(disp(r, LANCA)).toBeCloseTo(8.4) // só o dia
+    expect(disp(r, ROBOS)).toBe(0)
+  })
+  it('programado para todas as células, dia e noite', () => {
+    const r = resumir({ ...base, cfg: { ...cfg, programados: [{ data: '2026-12-05', turno: null, celulas: [] }] } })
+    expect(disp(r, LANCA)).toBeCloseTo(8.4 + 7.5)
+    expect(disp(r, ROBOS)).toBeCloseTo(8.4)
+  })
+})

@@ -10,7 +10,24 @@ export interface Config {
   virada_dia: string // 'HH:MM' ou 'HH:MM:SS'
   virada_noite: string
   feriados: string[] // 'AAAA-MM-DD'
-  dias_extras: string[]
+  dias_extras: string[] // da planilha: valem para todas as células
+  programados?: DiaProgramado[] // fim de semana/feriado programado no app
+}
+
+/** Fim de semana ou feriado programado: só as células e o turno escolhidos trabalham. */
+export interface DiaProgramado {
+  id?: string
+  data: string
+  turno: Turno | null // null = dia e noite
+  celulas: string[] // vazio = todas
+  motivo?: string | null
+}
+
+/** A célula trabalha neste dia/turno por programação (planilha ou app)? Dias úteis não passam por aqui. */
+export function diaProgramado(cfg: Pick<Config, 'programados'>, data: string, turno: Turno, celulaId: string): boolean {
+  return (cfg.programados ?? []).some(
+    (p) => p.data === data && (!p.turno || p.turno === turno) && (p.celulas.length === 0 || p.celulas.includes(celulaId)),
+  )
 }
 
 export interface Celula {
@@ -461,18 +478,25 @@ export function resumir(args: {
     linha(a.celula_mao_obra_id ?? a.celula_id).horasPadrao += (a.minutos ?? 0) / 60
   }
 
-  // horas disponíveis: dias úteis do período até hoje
+  // horas disponíveis: dias úteis do período até hoje. Fim de semana/feriado só conta para a célula e o
+  // turno programados, ou onde houve apontamento/presença registrada (trabalhou sem programar).
   const ultimo = periodo.ate < hoje ? periodo.ate : hoje
-  // dia fora do calendário (sábado, feriado) conta se houve apontamento ou presença registrada nele
   const trabalhados = new Set<string>()
-  for (const a of args.apontamentos) if (a.data_turno) trabalhados.add(a.data_turno)
-  for (const p of args.presencas) trabalhados.add(p.data)
-  const dias = new Set(diasUteis(periodo.de, ultimo, cfg))
-  for (const d of trabalhados) if (d >= periodo.de && d <= ultimo) dias.add(d)
-  for (const d of [...dias].sort()) {
+  for (const a of args.apontamentos) if (a.data_turno && a.turno) {
+    trabalhados.add(`${a.data_turno}|${a.turno}|${a.celula_id}`)
+    if (a.celula_mao_obra_id) trabalhados.add(`${a.data_turno}|${a.turno}|${a.celula_mao_obra_id}`)
+  }
+  const colabCel = new Map(args.colaboradores.map((c) => [c.id, c.celula_id]))
+  for (const p of args.presencas) {
+    const destino = p.remanejado_para_posto ? mapaPosto.get(p.remanejado_para_posto)?.celula_id : colabCel.get(p.colaborador_id)
+    if (destino) trabalhados.add(`${p.data}|${p.turno}|${destino}`)
+  }
+  for (let d = periodo.de; d <= ultimo; d = somarDias(d, 1)) {
+    const util = ehDiaUtil(d, cfg)
     for (const t of turnos) {
       const disp = horasDisponiveis(d, t, args.colaboradores, args.presencas, mapaPosto, mapaCel, cfg)
       for (const [cel, v] of disp) {
+        if (!util && !diaProgramado(cfg, d, t, cel) && !trabalhados.has(`${d}|${t}|${cel}`)) continue
         const l = linha(cel)
         l.horasDisponiveis += v.horas
         l.presentes += v.presentes

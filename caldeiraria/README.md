@@ -31,5 +31,8 @@ PLANILHA=/caminho/planilha.xlsx npm test   # inclui o teste com a planilha real
 npm run build                  # gera public/caldeiraria
 ```
 
+Sábado, domingo e feriado só contam capacidade para as células e o turno programados em
+**Cadastros → Fim de semana** (ou onde houve apontamento/presença registrada no dia).
+
 `src/calculo.ts` tem todas as regras (horas-padrão, performance, atendimento, risco no line-on).
 `src/planilha.ts` lê a planilha pelo nome das colunas, não pela posição.

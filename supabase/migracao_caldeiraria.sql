@@ -11,7 +11,7 @@
 --     mesma tabela de séries do app; a chave continua sendo a série).
 -- O que é novo (tudo com prefixo cal_):
 --   cal_config, cal_equipes, cal_celulas, cal_colaboradores, cal_postos,
---   cal_tempo_padrao, cal_apontamentos, cal_paradas, cal_presencas
+--   cal_tempo_padrao, cal_apontamentos, cal_paradas, cal_presencas, cal_dias_extras
 --   e as funções cal_meu_acesso() e cal_importar(jsonb, text).
 --
 -- Segurança (mesmas regras do app):
@@ -692,6 +692,58 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- 6b. Fim de semana / feriado programado (ex.: atender line-on de segunda)
+--     Dia fora do calendário só conta capacidade para as células e o turno programados.
+-- ---------------------------------------------------------------------
+create table if not exists fluxo_chassis.cal_dias_extras (
+  id         uuid primary key default gen_random_uuid(),
+  data       date not null,
+  turno      text check (turno in ('DIA', 'NOITE')),          -- null = dia e noite
+  celulas    uuid[] not null default '{}',                    -- vazio = todas as células
+  motivo     text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists cal_dias_extras_uq on fluxo_chassis.cal_dias_extras (data, coalesce(turno, 'AMBOS'));
+
+create or replace function fluxo_chassis._cal_trg_dia_extra()
+returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    new.created_at := now();
+  else
+    new.created_by := old.created_by;
+    new.created_at := old.created_at;
+  end if;
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists trg_cal_dia_extra on fluxo_chassis.cal_dias_extras;
+create trigger trg_cal_dia_extra before insert or update on fluxo_chassis.cal_dias_extras
+  for each row execute function fluxo_chassis._cal_trg_dia_extra();
+drop trigger if exists trg_auditar on fluxo_chassis.cal_dias_extras;
+create trigger trg_auditar after insert or update or delete on fluxo_chassis.cal_dias_extras
+  for each row execute function fluxo_chassis._trg_auditar();
+
+alter table fluxo_chassis.cal_dias_extras enable row level security;
+drop policy if exists cal_dias_extras_sel on fluxo_chassis.cal_dias_extras;
+drop policy if exists cal_dias_extras_ins on fluxo_chassis.cal_dias_extras;
+drop policy if exists cal_dias_extras_upd on fluxo_chassis.cal_dias_extras;
+drop policy if exists cal_dias_extras_del on fluxo_chassis.cal_dias_extras;
+create policy cal_dias_extras_sel on fluxo_chassis.cal_dias_extras for select to authenticated using ((select fluxo_chassis._pode_ler()));
+create policy cal_dias_extras_ins on fluxo_chassis.cal_dias_extras for insert to authenticated with check ((select fluxo_chassis._eh_admin()));
+create policy cal_dias_extras_upd on fluxo_chassis.cal_dias_extras for update to authenticated using ((select fluxo_chassis._eh_admin())) with check ((select fluxo_chassis._eh_admin()));
+create policy cal_dias_extras_del on fluxo_chassis.cal_dias_extras for delete to authenticated using ((select fluxo_chassis._eh_admin()));
+grant select, insert, update, delete on fluxo_chassis.cal_dias_extras to authenticated;
+grant all on fluxo_chassis.cal_dias_extras to service_role;
+revoke all on function fluxo_chassis._cal_trg_dia_extra() from public, anon;
+
+-- ---------------------------------------------------------------------
 -- 7. Grants
 -- ---------------------------------------------------------------------
 grant select, insert, update, delete on
@@ -723,7 +775,7 @@ do $rt$
 declare t text;
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    foreach t in array array['cal_apontamentos', 'cal_paradas', 'cal_presencas', 'cal_colaboradores',
+    foreach t in array array['cal_apontamentos', 'cal_paradas', 'cal_presencas', 'cal_colaboradores', 'cal_dias_extras',
                              'cal_postos', 'cal_celulas', 'series'] loop
       if not exists (select 1 from pg_publication_tables
                       where pubname = 'supabase_realtime' and schemaname = 'fluxo_chassis' and tablename = t) then

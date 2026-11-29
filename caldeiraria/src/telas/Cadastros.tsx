@@ -5,8 +5,9 @@ import { dataHora, Modal, Selo, useAviso, Vazio } from '../componentes/ui'
 import { type CelulaRow, type ColaboradorRow, type EquipeRow, type PostoRow, useDados } from '../dados'
 import { abasDeCadastro, baixarXlsx } from '../exportar'
 import { erroTexto, sb } from '../supabase'
+import FimDeSemana from './FimDeSemana'
 
-type Aba = 'colaboradores' | 'postos' | 'celulas' | 'historico'
+type Aba = 'colaboradores' | 'postos' | 'celulas' | 'fds' | 'historico'
 const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase()
 
 export default function Cadastros() {
@@ -40,7 +41,7 @@ export default function Cadastros() {
         <button className="btn-sec" onClick={exportar} disabled={exportando}>{exportando ? 'Gerando…' : 'Exportar para Excel'}</button>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist">
-        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['historico', 'Histórico']] as const).map(([k, r]) => (
+        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['fds', 'Fim de semana'], ['historico', 'Histórico']] as const).map(([k, r]) => (
           <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
             className={`min-h-12 shrink-0 border-b-2 px-4 text-[15px] font-medium ${aba === k ? 'border-marinho text-marinho' : 'border-transparent text-slate-500'}`}>
             {r}
@@ -50,6 +51,7 @@ export default function Cadastros() {
       {aba === 'colaboradores' && <Colaboradores avisar={avisar} />}
       {aba === 'postos' && <Postos avisar={avisar} />}
       {aba === 'celulas' && <CelulasEquipes avisar={avisar} />}
+      {aba === 'fds' && <FimDeSemana avisar={avisar} />}
       {aba === 'historico' && <Historico />}
       {aviso}
     </div>
@@ -507,12 +509,12 @@ interface Registro {
 
 const TABELAS: Record<string, string> = {
   cal_colaboradores: 'Colaborador', cal_postos: 'Posto', cal_celulas: 'Célula', cal_equipes: 'Equipe',
-  cal_config: 'Parâmetros', cal_tempo_padrao: 'Tempo padrão',
+  cal_config: 'Parâmetros', cal_tempo_padrao: 'Tempo padrão', cal_dias_extras: 'Fim de semana programado',
 }
 const CAMPOS: Record<string, string> = {
   nome: 'nome', celula_id: 'célula', posto_funcao: 'posto', turno: 'turno', ativo: 'ativo', horas_liquidas: 'horas',
   obs: 'observação', user_id: 'usuário', equipe_id: 'equipe', cm_dia: 'CM dia', cm_noite: 'CM noite', so_faz: 'só faz',
-  nao_faz: 'não faz', etapa: 'etapa', contra_mestres: 'contra-mestres', minutos: 'minutos', meta: 'meta',
+  nao_faz: 'não faz', etapa: 'etapa', data: 'data', celulas: 'células', motivo: 'motivo', contra_mestres: 'contra-mestres', minutos: 'minutos', meta: 'meta',
 }
 
 function Historico() {

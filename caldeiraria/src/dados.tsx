@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  type Apontamento, type Celula, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
+  type Apontamento, type Celula, type DiaProgramado, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
   type Posto, type Presenca, type Serie, type TempoPadrao,
   estadoDaPeca, indexarConcluidas, partesLocais, pecasDaTripa, somarDias, turnoDe,
 } from './calculo'
@@ -60,7 +60,7 @@ export interface Dados {
   mapaPostos: Map<string, PostoRow>
 }
 
-type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas'
+export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas'
 
 const CFG_PADRAO: Dados['cfg'] = {
   horas_dia: 8.4, horas_noite: 7.5, meta: 0.85, virada_dia: '06:35', virada_noite: '18:35',
@@ -102,14 +102,22 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     const tarefas: Promise<void>[] = []
     if (tem('config'))
       tarefas.push((async () => {
-        const { data, error } = await sb.from('cal_config').select('*').maybeSingle()
+        const [{ data, error }, prog] = await Promise.all([
+          sb.from('cal_config').select('*').maybeSingle(),
+          sb.from('cal_dias_extras').select('id,data,turno,celulas,motivo').gte('data', desde).order('data'),
+        ])
         if (error) throw error
-        if (data)
-          novo.cfg = {
-            horas_dia: Number(data.horas_dia), horas_noite: Number(data.horas_noite), meta: Number(data.meta),
-            virada_dia: data.virada_dia, virada_noite: data.virada_noite,
-            feriados: data.feriados ?? [], dias_extras: data.dias_extras ?? [], dias_uteis: data.dias_uteis,
-          }
+        if (prog.error) throw prog.error
+        novo.cfg = {
+          ...(data
+            ? {
+                horas_dia: Number(data.horas_dia), horas_noite: Number(data.horas_noite), meta: Number(data.meta),
+                virada_dia: data.virada_dia, virada_noite: data.virada_noite,
+                feriados: data.feriados ?? [], dias_extras: data.dias_extras ?? [], dias_uteis: data.dias_uteis,
+              }
+            : CFG_PADRAO),
+          programados: (prog.data ?? []) as DiaProgramado[],
+        }
       })())
     if (tem('cadastros'))
       tarefas.push((async () => {
@@ -183,6 +191,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     const mapa: Record<string, Tabela> = {
       cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas',
       cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
+      cal_dias_extras: 'config',
     }
     let canal = sb.channel('caldeiraria')
     for (const tabela of Object.keys(mapa))

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
-import { minutosParados, resumir } from '../calculo'
+import { diaProgramado, ehDiaUtil, minutosParados, resumir } from '../calculo'
 import { situacaoDosPostos, useCelulaEscolhida } from '../chao'
 import { EscolhaCelula } from '../componentes/EscolhaCelula'
 import { Barra, dataBR, duracao, horas, pct, Selo } from '../componentes/ui'
@@ -45,6 +45,16 @@ export default function TurnoAoVivo() {
           Turno {turno === 'DIA' ? 'dia' : 'noite'} · {dataBR(data)}{cm ? ` · ${cm.split(' ')[0]}` : ''}
         </p>
       </div>
+
+      {!ehDiaUtil(data, d.cfg) && (
+        diaProgramado(d.cfg, data, turno, celulaId)
+          ? <p className="rounded-xl border border-azul/30 bg-azul/8 px-4 py-3 text-sm text-azul">
+              Turno programado fora do calendário{(() => { const m = d.cfg.programados?.find((p) => p.data === data && (!p.turno || p.turno === turno))?.motivo; return m ? `: ${m}` : '' })()}.
+            </p>
+          : <p className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-600">
+              Dia sem programação para esta célula. Se a equipe estiver trabalhando, a capacidade conta a partir do primeiro apontamento ou presença.
+            </p>
+      )}
 
       <section className="cartao p-4" aria-label="Plano × realizado">
         <div className="flex items-end justify-between gap-3">
