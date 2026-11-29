@@ -88,12 +88,12 @@ export default function Replan() {
       )}
 
       {/* células */}
-      <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" role="group" aria-label="Célula">
-        <button className={`${!cel ? 'chip-on' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(null)}>
+      <div className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-3" role="group" aria-label="Célula">
+        <button className={`${!cel ? 'chip dia-destaque border-transparent' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(null)}>
           Todas <span className="ml-1.5 opacity-60">({daAba.length})</span>
         </button>
         {celulas.map((c) => (
-          <button key={c.id} className={`${cel === c.id ? 'chip-on' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(c.id)}>
+          <button key={c.id} className={`${cel === c.id ? 'chip dia-destaque border-transparent' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(c.id)}>
             {c.nome} <span className="ml-1.5 opacity-60">({contaCel.get(c.id) ?? 0})</span>
           </button>
         ))}
@@ -113,13 +113,13 @@ export default function Replan() {
       {/* dia (não se aplica a "com atraso") */}
       {aba !== 'atraso' && (
         <div className="cartao flex items-center gap-1 rounded-2xl p-1.5">
-          <button className={`min-h-11 rounded-xl px-3 text-[15px] ${dia === null ? 'bg-marinho text-white' : 'text-slate-700'}`} onClick={() => setDia(null)}>Todos</button>
+          <button className={`min-h-11 rounded-xl px-3 text-[15px] ${dia === null ? 'dia-destaque font-semibold' : 'text-slate-700'}`} onClick={() => setDia(null)}>Todos</button>
           <span className="mx-1 h-6 w-px bg-slate-200" />
           <button className="min-h-11 px-2 text-slate-500" aria-label="Dia anterior" onClick={() => setDia(somarDias(diaVisivel, -1))}>‹</button>
           <div className="flex flex-1 justify-center gap-1">
             {vizinhos.map((x) => (
               <button key={x} onClick={() => setDia(x)}
-                className={`min-h-11 rounded-xl px-3 text-[15px] whitespace-nowrap ${dia === x ? (x === amanha ? 'bg-vermelho font-semibold text-white' : 'bg-marinho font-semibold text-white') : 'text-slate-500'}`}>
+                className={`min-h-11 rounded-xl px-3 text-[15px] whitespace-nowrap ${dia === x ? 'dia-destaque font-semibold' : 'text-slate-500'}`}>
                 {rotuloDia(x)} <b className={dia === x ? '' : 'text-slate-800'}>{x.slice(8)}</b>
               </button>
             ))}

@@ -5,10 +5,17 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="robots" content="noindex, nofollow" />
-    <meta name="theme-color" content="#1F2A44" />
+    <meta name="theme-color" content="#140a9a" />
     <title>Caldeiraria · Controle de Produção</title>
-    <script type="module" crossorigin src="/caldeiraria/assets/index-3bDxTS7C.js"></script>
-    <link rel="stylesheet" crossorigin href="/caldeiraria/assets/index-CHLldKo-.css">
+    <script>
+      // mesma cor de destaque escolhida no app principal (Configurações > Aparência)
+      try {
+        var destaque = localStorage.getItem('destaque')
+        if (destaque) document.documentElement.style.setProperty('--destaque', destaque)
+      } catch (e) {}
+    </script>
+    <script type="module" crossorigin src="/caldeiraria/assets/index-Nc4ww3ql.js"></script>
+    <link rel="stylesheet" crossorigin href="/caldeiraria/assets/index-oftOIcVU.css">
   </head>
   <body>
     <div id="root"></div>

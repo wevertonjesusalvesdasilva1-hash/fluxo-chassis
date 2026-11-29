@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { proximoDiaUtil } from './calculo'
 import { useDados } from './dados'
 import { useAcesso } from './sessao'
 import Apontar from './telas/Apontar'
@@ -36,6 +37,10 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
+  const amanha = proximoDiaUtil(d.hoje, d.cfg)
+  const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
+  const abertas = d.paradas.filter((p) => !p.fim).length
+  const qtd: Record<string, number> = { '/replan': faltam, '/paradas': abertas }
   const links = [
     { to: '/replan', rotulo: 'Replan', icone: IC.replan },
     { to: '/competicao', rotulo: 'Ranking', icone: IC.ranking },
@@ -56,6 +61,7 @@ function Layout({ children }: { children: ReactNode }) {
               <NavLink key={l.to} to={l.to}
                 className={({ isActive }) => `rounded-lg px-3 py-2 text-[15px] font-medium ${isActive ? 'bg-marinho text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
                 {l.rotulo}
+                {qtd[l.to] > 0 && <span className="ml-1.5 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white">{qtd[l.to] > 99 ? '99+' : qtd[l.to]}</span>}
               </NavLink>
             ))}
           </nav>
@@ -81,7 +87,14 @@ function Layout({ children }: { children: ReactNode }) {
             className={({ isActive }) => `flex min-h-[4.5rem] flex-col items-center justify-center gap-1 text-sm ${isActive ? 'font-medium text-slate-900' : 'text-slate-500'}`}>
             {({ isActive }) => (
               <>
-                <span className={`grid h-9 w-14 place-items-center rounded-full ${isActive ? 'bg-marinho text-white' : ''}`}><Icone d={l.icone} /></span>
+                <span className={`relative grid h-9 w-14 place-items-center rounded-full ${isActive ? 'bg-marinho text-white' : ''}`}>
+                  <Icone d={l.icone} />
+                  {qtd[l.to] > 0 && (
+                    <span className="absolute -top-1.5 right-0 min-w-5 rounded-full bg-vermelho px-1 text-center text-[11px] leading-5 font-bold text-white ring-2 ring-white">
+                      {qtd[l.to] > 99 ? '99+' : qtd[l.to]}
+                    </span>
+                  )}
+                </span>
                 {l.rotulo}
               </>
             )}

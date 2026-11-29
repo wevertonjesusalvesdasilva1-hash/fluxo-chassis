@@ -3,7 +3,7 @@
 
 @theme {
   --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --color-marinho: #1f2a44;
+  --color-marinho: #140a9a; /* azul do Controle de Produção */
   --color-azul: #2e75b6;
   --color-verde: #2e9e5b;
   --color-ambar: #d98a1f;
@@ -71,6 +71,50 @@ body {
 
 @utility tabela {
   @apply w-full border-collapse text-sm;
+}
+
+/* Destaque igual ao do app principal: cor escolhida em Configurações (padrão vermelho),
+   brilho e um contorno branco girando. */
+@property --giro {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes brilho-giro {
+  to {
+    --giro: 360deg;
+  }
+}
+.dia-destaque {
+  isolation: isolate;
+  position: relative;
+  color: #fff;
+  background: var(--destaque, #dc2626);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--destaque, #dc2626) 55%, transparent);
+}
+.dia-destaque::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(from var(--giro), var(--destaque, #dc2626) 0deg,
+    color-mix(in srgb, var(--destaque, #dc2626) 30%, #fff) 40deg, #fff 60deg,
+    color-mix(in srgb, var(--destaque, #dc2626) 50%, #fff) 80deg, var(--destaque, #dc2626) 120deg, var(--destaque, #dc2626) 360deg);
+  animation: brilho-giro 2.4s linear infinite;
+}
+.dia-destaque::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--destaque, #dc2626);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dia-destaque::before {
+    animation: none;
+  }
 }
 
 @layer components {
