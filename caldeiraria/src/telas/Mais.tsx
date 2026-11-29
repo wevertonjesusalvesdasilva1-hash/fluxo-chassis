@@ -37,7 +37,7 @@ export default function Mais() {
             <span className="text-slate-400">›</span>
           </a>
         )}
-        <button onClick={sair} className="flex min-h-14 w-full items-center px-4 text-left text-vermelho">Sair ({a.nome})</button>
+        <button onClick={sair} className="flex min-h-14 w-full items-center px-4 text-left text-vermelho">Sair ({a.papel === 'admin' ? 'Administrador' : a.papel === 'lider' ? 'Líder' : 'Leitura'})</button>
       </div>
     </div>
   )

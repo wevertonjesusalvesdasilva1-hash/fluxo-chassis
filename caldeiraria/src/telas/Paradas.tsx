@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { minutosParados } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
-import { EscolhaCelula } from '../componentes/EscolhaCelula'
 import { duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
@@ -26,8 +25,13 @@ export default function Paradas() {
 
   if (!celulaId) return <Vazio>Nenhuma célula cadastrada.</Vazio>
   const postos = postosDaCelula(d, celulaId)
-  const abertas = d.paradas.filter((p) => !p.fim && p.celula_id === celulaId).sort((x, y) => x.inicio.localeCompare(y.inicio))
-  const outrasAbertas = d.paradas.filter((p) => !p.fim && p.celula_id !== celulaId).length
+  const minhasIds = new Set(minhas.map((c) => c.id))
+  // todas as paradas abertas, de todas as células: as das minhas células primeiro, depois a mais antiga
+  const abertas = d.paradas.filter((p) => !p.fim).sort((x, y) =>
+    Number(minhasIds.has(y.celula_id)) - Number(minhasIds.has(x.celula_id)) || x.inicio.localeCompare(y.inicio))
+  const abertasPorCelula = new Map<string, number>()
+  for (const p of abertas) abertasPorCelula.set(p.celula_id, (abertasPorCelula.get(p.celula_id) ?? 0) + 1)
+  const listaCelulas = [...minhas, ...todas.filter((c) => !minhasIds.has(c.id))]
 
   async function encerrar(id: string) {
     const { error } = await sb.from('cal_paradas').update({ fim: new Date().toISOString() }).eq('id', id)
@@ -50,27 +54,38 @@ export default function Paradas() {
     setObs('')
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada registrada', tom: 'ok' })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   return (
     <div className="space-y-5">
-      <EscolhaCelula celulaId={celulaId} minhas={minhas} todas={todas} aoEscolher={(id) => { setCelulaId(id); setPostoId(null) }} />
+      <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Paradas</h1>
 
       <section aria-label="Paradas abertas">
-        <h1 className="mb-2 text-xl font-semibold text-marinho">Paradas abertas</h1>
+        <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold text-marinho">
+          {abertas.length > 0 && <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-vermelho" />}
+          Abertas agora
+          <span className={`rounded-full px-2 text-sm font-bold ${abertas.length ? 'bg-vermelho text-white' : 'bg-slate-100 text-slate-500'}`}>{abertas.length}</span>
+        </h2>
         {abertas.length === 0 ? (
-          <Vazio>Nenhuma parada aberta nesta célula.{outrasAbertas ? ` (${outrasAbertas} em outras células)` : ''}</Vazio>
+          <p className="rounded-2xl border border-verde/30 bg-verde/8 px-4 py-3 text-[15px] text-verde">Nenhuma parada aberta em nenhuma célula.</p>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {abertas.map((p) => (
-              <div key={p.id} className="cartao flex items-center justify-between gap-3 border-vermelho/30 px-4 py-3">
-                <div className="min-w-0">
-                  <div className="font-semibold text-slate-800">{p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'Célula inteira'}</div>
-                  <div className="text-sm text-slate-500">{p.motivo} · desde {hora(p.inicio)}{p.obs ? ` · ${p.obs}` : ''}</div>
+              <div key={p.id} className="cartao overflow-hidden rounded-2xl border-2 border-vermelho">
+                <div className="flex items-center justify-between gap-3 bg-vermelho px-4 py-2 text-white">
+                  <span className="text-[15px] font-extrabold uppercase">⏸ {d.mapaCelulas.get(p.celula_id)?.nome}</span>
+                  <span className="text-xl font-extrabold tabular-nums">{duracao(minutosParados(p, d.agora))}</span>
                 </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <span className="text-lg font-semibold tabular-nums text-vermelho">{duracao(minutosParados(p, d.agora))}</span>
-                  {a.podeEscrever && <button className="btn-pri" onClick={() => encerrar(p.id)}>Encerrar</button>}
+                <div className="p-4">
+                  <div className="text-lg font-bold text-slate-900">{p.motivo}</div>
+                  <div className="text-[15px] text-slate-600">
+                    {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'Célula inteira'} · desde {hora(p.inicio)}
+                  </div>
+                  {p.obs && <div className="mt-1 text-[15px] text-slate-700">“{p.obs}”</div>}
+                  {a.podeEscrever && (
+                    <button className="btn-pri mt-3 w-full text-base" onClick={() => encerrar(p.id)}>Encerrar parada (voltou a produzir)</button>
+                  )}
                 </div>
               </div>
             ))}
@@ -79,8 +94,19 @@ export default function Paradas() {
       </section>
 
       {a.podeEscrever && (
-        <section className="cartao space-y-4 p-4" aria-label="Nova parada">
-          <h2 className="text-lg font-semibold text-marinho">Registrar parada</h2>
+        <section className="cartao space-y-4 rounded-2xl p-4" aria-label="Nova parada">
+          <h2 className="text-lg font-semibold text-marinho">Registrar nova parada</h2>
+          <div>
+            <div className="rotulo">Célula</div>
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
+              {listaCelulas.map((c) => (
+                <button key={c.id} className={`${c.id === celulaId ? 'chip-on' : 'chip-off'} shrink-0`} onClick={() => { setCelulaId(c.id); setPostoId(null) }}>
+                  {c.nome}
+                  {abertasPorCelula.get(c.id) ? <span className="ml-2 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white">{abertasPorCelula.get(c.id)}</span> : null}
+                </button>
+              ))}
+            </div>
+          </div>
           <div>
             <div className="rotulo">Posto</div>
             <div className="flex flex-wrap gap-2">
@@ -100,9 +126,10 @@ export default function Paradas() {
           </div>
           <div>
             <label className="rotulo" htmlFor="obs-parada">Observação (opcional)</label>
-            <input id="obs-parada" className="campo" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300} />
+            <input id="obs-parada" className="campo" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300}
+              placeholder={motivo === 'Falta de material' ? 'Qual material?' : ''} />
           </div>
-          <button className="btn-alerta w-full" disabled={!motivo || salvando} onClick={registrar}>
+          <button className="btn-alerta w-full text-base" disabled={!motivo || salvando} onClick={registrar}>
             {salvando ? 'Salvando…' : 'Registrar parada'}
           </button>
         </section>

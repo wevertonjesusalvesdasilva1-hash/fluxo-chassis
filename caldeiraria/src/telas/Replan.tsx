@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { type EstadoPeca, prioridadeDa, proximoDiaUtil, somarDias } from '../calculo'
+import { type EstadoPeca, minutosParados, prioridadeDa, proximoDiaUtil, somarDias } from '../calculo'
 import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
 import { useAcesso } from '../sessao'
@@ -76,6 +76,22 @@ export default function Replan() {
         </div>
         {a.admin && <Link to="/importar?so=tripa" className="btn-sec shrink-0 rounded-full text-sm">Atualizar replan</Link>}
       </div>
+
+      {(() => {
+        const ab = d.paradas.filter((p) => !p.fim).sort((x, y) => x.inicio.localeCompare(y.inicio))
+        if (!ab.length) return null
+        const p0 = ab[0]
+        return (
+          <Link to="/paradas" className="flex items-center gap-3 rounded-2xl bg-vermelho px-4 py-3 text-white shadow-[0_0_14px_rgba(198,40,40,0.35)]">
+            <span className="text-2xl">⏸</span>
+            <span className="min-w-0 flex-1 text-[15px]">
+              <b>{ab.length} parada{ab.length > 1 ? 's' : ''} aberta{ab.length > 1 ? 's' : ''}</b>
+              <span className="block truncate opacity-90">{d.mapaCelulas.get(p0.celula_id)?.nome} · {p0.motivo} · {duracao(minutosParados(p0, d.agora))}</span>
+            </span>
+            <span className="shrink-0 font-semibold underline underline-offset-2">Ver</span>
+          </Link>
+        )
+      })()}
 
       {faltamAmanha > 0 ? (
         <button onClick={() => { setDia(amanha); setAba('faltam') }}
