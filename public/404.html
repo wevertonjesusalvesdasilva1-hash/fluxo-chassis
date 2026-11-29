@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Controle de Produção</title>
+    <script>
+      // Rede de segurança: endereço que o servidor não achou volta para a tela certa do app.
+      ;(function () {
+        var p = location.pathname
+        if (/^\/caldeiraria(\/|$)/.test(p) && p.indexOf('/caldeiraria/assets/') !== 0) {
+          var resto = p.replace(/^\/caldeiraria\/?/, '')
+          location.replace('/caldeiraria/' + (resto ? '#/' + resto : '') + location.search)
+        } else if (p.indexOf('/assets/') !== 0) {
+          location.replace('/' + location.search)
+        }
+      })()
+    </script>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f3f4f6; color: #334155; font-family: system-ui, sans-serif; text-align: center; padding: 16px; }
+      a { color: #140a9a; }
+    </style>
+  </head>
+  <body>
+    <p>Abrindo o Controle de Produção… <br /><a href="/">Toque aqui se não abrir</a></p>
+  </body>
+</html>
