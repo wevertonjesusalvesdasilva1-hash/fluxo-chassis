@@ -14,6 +14,7 @@ const Tripa = lazy(() => import('./telas/Tripa'))
 const Importar = lazy(() => import('./telas/Importar'))
 const Cadastros = lazy(() => import('./telas/Cadastros'))
 const Atrasos = lazy(() => import('./telas/Atrasos'))
+const Competicao = lazy(() => import('./telas/Competicao'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -25,6 +26,7 @@ function Icone({ d }: { d: string }) {
 const IC = {
   replan: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 15l2 2 4-4',
   mais: 'M5 12h.01M12 12h.01M19 12h.01',
+  ranking: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4',
   turno: 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   apontar: 'M5 12l5 5L20 7',
   parada: 'M10 9v6M14 9v6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
@@ -36,6 +38,7 @@ function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
   const links = [
     { to: '/replan', rotulo: 'Replan', icone: IC.replan },
+    { to: '/competicao', rotulo: 'Ranking', icone: IC.ranking },
     { to: '/paradas', rotulo: 'Paradas', icone: IC.parada },
     { to: '/presenca', rotulo: 'Presença', icone: IC.presenca },
     { to: '/mais', rotulo: 'Mais', icone: IC.mais },
@@ -72,13 +75,13 @@ function Layout({ children }: { children: ReactNode }) {
       <main className="mx-auto max-w-5xl px-4 pt-5">
         {d.carregado ? <Suspense fallback={<p className="text-slate-500">Carregando…</p>}>{children}</Suspense> : <p className="text-slate-500">Carregando…</p>}
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 rounded-t-3xl border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] md:hidden" aria-label="Menu">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 rounded-t-3xl border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] md:hidden" aria-label="Menu">
         {links.map((l) => (
           <NavLink key={l.to} to={l.to}
             className={({ isActive }) => `flex min-h-[4.5rem] flex-col items-center justify-center gap-1 text-sm ${isActive ? 'font-medium text-slate-900' : 'text-slate-500'}`}>
             {({ isActive }) => (
               <>
-                <span className={`grid h-9 w-16 place-items-center rounded-full ${isActive ? 'bg-marinho text-white' : ''}`}><Icone d={l.icone} /></span>
+                <span className={`grid h-9 w-14 place-items-center rounded-full ${isActive ? 'bg-marinho text-white' : ''}`}><Icone d={l.icone} /></span>
                 {l.rotulo}
               </>
             )}
@@ -103,6 +106,7 @@ export default function App() {
         <Route path="/replan" element={<Replan />} />
         <Route path="/mais" element={<Mais />} />
         <Route path="/atrasos" element={<Atrasos />} />
+        <Route path="/competicao" element={<Competicao />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />
