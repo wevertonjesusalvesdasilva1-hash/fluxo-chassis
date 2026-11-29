@@ -1,0 +1,203 @@
+import { describe, expect, it } from 'vitest'
+import {
+  type Apontamento, type Celula, type Colaborador, type Config, type Posto, type Serie, type TempoPadrao,
+  corDaPerformance, estadoDaPeca, filaDoPosto, horasDisponiveis, indexarConcluidas, pecasDaTripa,
+  postoFazModelo, proximoDiaUtil, resumir, turnoDe,
+} from './calculo'
+
+const cfg: Config = {
+  horas_dia: 8.4, horas_noite: 7.5, meta: 0.85, virada_dia: '06:35', virada_noite: '18:35',
+  feriados: ['2026-12-25'], dias_extras: [],
+}
+
+const LANCA = 'cel-lanca'
+const ROBOS = 'cel-robos'
+const celulas: Celula[] = [
+  { id: LANCA, nome: 'LANÇA', equipe_id: 'eq3', tipo: 'producao', ativo: true, ordem: 1 },
+  { id: ROBOS, nome: 'ROBÔS (RAW)', equipe_id: null, tipo: 'producao', ativo: true, ordem: 2 },
+  { id: 'cel-ind', nome: 'INDIRETOS', equipe_id: null, tipo: 'indiretos', ativo: true, ordem: 3 },
+]
+
+const tp = (etapa: number, operacao: string, minutos: number | null, mao: string | null = null): TempoPadrao => ({
+  celula_id: LANCA, peca: 'LANÇA PC', modelo: 'PC210-10M0', etapa, operacao, tipo: 'TW', minutos,
+  celula_mao_obra_id: mao, ativo: true,
+})
+// Lança PC210-10M0 com 3 etapas
+const tempos: TempoPadrao[] = [tp(1, 'TW LATERAL', 110), tp(2, 'RAW', 47, ROBOS), tp(3, 'SAW', 306)]
+
+const series: Serie[] = [
+  { serie: 'B1', modelo: 'PC210-10M0', line_on: '2026-12-01', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+  { serie: 'B2', modelo: 'PC210-10M0', line_on: '2026-11-20', line_on_replanejado: '2026-12-03', familia_maquina: 'PC', na_tripa: true },
+  { serie: 'B3', modelo: 'PC500LC-10M0', line_on: '2026-12-01', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+]
+
+let n = 0
+const ap = (serie: string, etapa: number, minutos: number, mao: string | null = null, em = '2026-12-01T12:00:00Z'): Apontamento => ({
+  id: String(++n), serie, celula_id: LANCA, peca: 'LANÇA PC', etapa, tipo: 'concluida', em,
+  turno: 'DIA', data_turno: '2026-12-01', minutos, celula_mao_obra_id: mao ?? LANCA, posto_id: null,
+})
+
+describe('turno', () => {
+  it('dia, noite e madrugada (pertence à noite anterior)', () => {
+    expect(turnoDe(new Date('2026-12-01T10:00:00-03:00'), cfg)).toEqual({ turno: 'DIA', data: '2026-12-01' })
+    expect(turnoDe(new Date('2026-12-01T19:00:00-03:00'), cfg)).toEqual({ turno: 'NOITE', data: '2026-12-01' })
+    expect(turnoDe(new Date('2026-12-02T03:00:00-03:00'), cfg)).toEqual({ turno: 'NOITE', data: '2026-12-01' })
+  })
+  it('próximo dia útil pula fim de semana e feriado', () => {
+    expect(proximoDiaUtil('2026-12-04', cfg)).toBe('2026-12-07') // sexta -> segunda
+    expect(proximoDiaUtil('2026-12-24', cfg)).toBe('2026-12-28') // 25 é feriado
+  })
+})
+
+describe('restrição de posto', () => {
+  it('vale por parte do código', () => {
+    expect(postoFazModelo({ so_faz: [], nao_faz: ['PC500'] }, 'PC500LC-10M0')).toBe(false)
+    expect(postoFazModelo({ so_faz: [], nao_faz: ['PC500'] }, 'PC210-10M0')).toBe(true)
+    expect(postoFazModelo({ so_faz: ['PC130', 'PC360'], nao_faz: [] }, 'PC360LC-8M2')).toBe(true)
+    expect(postoFazModelo({ so_faz: ['PC130', 'PC360'], nao_faz: [] }, 'PC210-10M0')).toBe(false)
+  })
+})
+
+describe('entrega da peça (kuraire)', () => {
+  const pecas = pecasDaTripa(series, tempos)
+  it('cada série com tempo padrão gera a peça; sem tempo não gera', () => {
+    expect(pecas.map((p) => p.serie)).toEqual(['B1', 'B2'])
+    expect(pecas[1].lineOn).toBe('2026-12-03') // replanejado vale
+  })
+  it('3 etapas apontadas = entregue; horas-padrão somam o tempo padrão', () => {
+    const aps = [ap('B1', 1, 110), ap('B1', 2, 47, ROBOS), ap('B1', 3, 306)]
+    const est = estadoDaPeca(pecas[0], indexarConcluidas(aps), '2026-12-01')
+    expect(est.situacao).toBe('entregue')
+    const r = resumir({
+      periodo: { de: '2026-12-01', ate: '2026-12-01', turno: null }, agora: new Date('2026-12-01T15:00:00Z'), cfg,
+      celulas, equipes: [{ id: 'eq3', nome: 'Equipe 3', ordem: 3 }], colaboradores: [], presencas: [], postos: [],
+      apontamentos: aps, paradas: [], estados: [est],
+    })
+    const lanca = r.celulas.find((c) => c.id === LANCA)!
+    const robos = r.celulas.find((c) => c.id === ROBOS)!
+    expect(lanca.horasPadrao).toBeCloseTo((110 + 306) / 60)
+    expect(robos.horasPadrao).toBeCloseTo(47 / 60) // RAW vai para Robôs
+    expect(r.total.horasPadrao).toBeCloseTo((110 + 47 + 306) / 60)
+    expect(lanca.entregues).toBe(1)
+    expect(lanca.planejadas).toBe(1)
+  })
+  it('só duas etapas = em andamento; próxima é a 3', () => {
+    const est = estadoDaPeca(pecas[0], indexarConcluidas([ap('B1', 1, 110), ap('B1', 2, 47)]), '2026-12-01')
+    expect(est.situacao).toBe('andamento')
+    expect(est.proxima?.etapa).toBe(3)
+  })
+  it('passou do line-on sem entregar = atrasada', () => {
+    expect(estadoDaPeca(pecas[0], new Map(), '2026-12-02').situacao).toBe('atrasada')
+  })
+})
+
+describe('fila do posto', () => {
+  it('ordem do line-on e só a próxima etapa de cada peça', () => {
+    const pecas = pecasDaTripa(series, tempos)
+    const concl = indexarConcluidas([ap('B2', 1, 110)])
+    const est = pecas.map((p) => estadoDaPeca(p, concl, '2026-11-30'))
+    expect(filaDoPosto(est, LANCA, 'TW LATERAL', null).map((e) => e.peca.serie)).toEqual(['B1'])
+    expect(filaDoPosto(est, LANCA, 'RAW', null).map((e) => e.peca.serie)).toEqual(['B2'])
+    expect(filaDoPosto(est, LANCA, 'TW LATERAL', { so_faz: ['PC500'], nao_faz: [] })).toEqual([])
+  })
+})
+
+describe('capacidade', () => {
+  const cols: Colaborador[] = [
+    { id: 'a', nome: 'A', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+    { id: 'b', nome: 'B', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: 8.4, posto_funcao: null },
+    { id: 'c', nome: 'C', celula_id: LANCA, turno: 'NOITE', ativo: true, horas_liquidas: 7.5, posto_funcao: null },
+    { id: 'd', nome: 'D', celula_id: LANCA, turno: 'DIA', ativo: false, horas_liquidas: 8.4, posto_funcao: null },
+    { id: 'e', nome: 'E', celula_id: 'cel-ind', turno: 'DIA', ativo: true, horas_liquidas: 8.4, posto_funcao: null },
+  ]
+  const mapCel = new Map(celulas.map((c) => [c.id, c]))
+  const postos = new Map<string, Posto>([['p-robo', { id: 'p-robo', celula_id: ROBOS, etapa: 'RAW', nome: 'R', so_faz: [], nao_faz: [], ativo: true }]])
+  it('inativo e INDIRETOS não contam', () => {
+    const d = horasDisponiveis('2026-12-01', 'DIA', cols, [], postos, mapCel, cfg)
+    expect(d.get(LANCA)?.horas).toBeCloseTo(16.8)
+    expect(d.get('cel-ind')).toBeUndefined()
+  })
+  it('uma falta tira 8,4 h no dia', () => {
+    const d = horasDisponiveis('2026-12-01', 'DIA', cols,
+      [{ data: '2026-12-01', turno: 'DIA', colaborador_id: 'a', status: 'faltou', remanejado_para_posto: null }],
+      postos, mapCel, cfg)
+    expect(d.get(LANCA)?.horas).toBeCloseTo(8.4)
+    expect(d.get(LANCA)?.faltas).toBe(1)
+  })
+  it('remanejado conta na célula do posto de destino', () => {
+    const d = horasDisponiveis('2026-12-01', 'DIA', cols,
+      [{ data: '2026-12-01', turno: 'DIA', colaborador_id: 'a', status: 'remanejado', remanejado_para_posto: 'p-robo' }],
+      postos, mapCel, cfg)
+    expect(d.get(LANCA)?.horas).toBeCloseTo(8.4)
+    expect(d.get(ROBOS)?.horas).toBeCloseTo(8.4)
+  })
+})
+
+describe('cores da performance', () => {
+  it('verde ≥ meta, amarelo entre 70% e meta, vermelho < 70%', () => {
+    expect(corDaPerformance(0.9, 0.85)).toBe('verde')
+    expect(corDaPerformance(0.85, 0.85)).toBe('verde')
+    expect(corDaPerformance(0.75, 0.85)).toBe('amarelo')
+    expect(corDaPerformance(0.69, 0.85)).toBe('vermelho')
+    expect(corDaPerformance(null, 0.85)).toBe('neutro')
+  })
+})
+
+describe('equipe = soma das células, dia + noite', () => {
+  it('performance da equipe usa as somas, não a média', () => {
+    const cols: Colaborador[] = [
+      { id: 'a', nome: 'A', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+      { id: 'c', nome: 'C', celula_id: LANCA, turno: 'NOITE', ativo: true, horas_liquidas: null, posto_funcao: null },
+    ]
+    const r = resumir({
+      periodo: { de: '2026-12-01', ate: '2026-12-01', turno: null }, agora: new Date('2026-12-02T12:00:00Z'), cfg,
+      celulas, equipes: [{ id: 'eq3', nome: 'Equipe 3', ordem: 3 }], colaboradores: cols, presencas: [], postos: [],
+      apontamentos: [ap('B1', 1, 600)], paradas: [], estados: [],
+    })
+    const eq = r.equipes.find((e) => e.id === 'eq3')!
+    expect(eq.horasDisponiveis).toBeCloseTo(8.4 + 7.5)
+    expect(eq.performance).toBeCloseTo(10 / 15.9)
+    expect(eq.cor).toBe('vermelho')
+  })
+})
+
+describe('sábado trabalhado', () => {
+  it('dia fora do calendário conta capacidade quando houve apontamento', () => {
+    const cols: Colaborador[] = [{ id: 'a', nome: 'A', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null }]
+    const base = {
+      periodo: { de: '2026-11-28', ate: '2026-11-28', turno: null }, agora: new Date('2026-11-28T20:00:00Z'), cfg,
+      celulas, equipes: [], colaboradores: cols, presencas: [], postos: [], paradas: [], estados: [],
+    }
+    expect(resumir({ ...base, apontamentos: [] }).total.horasDisponiveis).toBe(0)
+    const sab = { ...ap('B1', 1, 60), data_turno: '2026-11-28' }
+    expect(resumir({ ...base, apontamentos: [sab] }).total.horasDisponiveis).toBeCloseTo(8.4)
+  })
+})
+
+describe('fim de semana programado', () => {
+  const cols: Colaborador[] = [
+    { id: 'a', nome: 'A', celula_id: LANCA, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+    { id: 'n', nome: 'N', celula_id: LANCA, turno: 'NOITE', ativo: true, horas_liquidas: null, posto_funcao: null },
+    { id: 'r', nome: 'R', celula_id: ROBOS, turno: 'DIA', ativo: true, horas_liquidas: null, posto_funcao: null },
+  ]
+  const base = {
+    periodo: { de: '2026-12-05', ate: '2026-12-05', turno: null }, agora: new Date('2026-12-06T12:00:00Z'),
+    celulas, equipes: [], colaboradores: cols, presencas: [], postos: [], apontamentos: [], paradas: [], estados: [],
+  }
+  const disp = (r: ReturnType<typeof resumir>, id: string) => r.celulas.find((c) => c.id === id)!.horasDisponiveis
+  it('sábado sem programação não tem capacidade', () => {
+    const r = resumir({ ...base, cfg })
+    expect(disp(r, LANCA)).toBe(0)
+    expect(disp(r, ROBOS)).toBe(0)
+  })
+  it('sábado programado só para a LANÇA no turno dia', () => {
+    const r = resumir({ ...base, cfg: { ...cfg, programados: [{ data: '2026-12-05', turno: 'DIA', celulas: [LANCA] }] } })
+    expect(disp(r, LANCA)).toBeCloseTo(8.4) // só o dia
+    expect(disp(r, ROBOS)).toBe(0)
+  })
+  it('programado para todas as células, dia e noite', () => {
+    const r = resumir({ ...base, cfg: { ...cfg, programados: [{ data: '2026-12-05', turno: null, celulas: [] }] } })
+    expect(disp(r, LANCA)).toBeCloseTo(8.4 + 7.5)
+    expect(disp(r, ROBOS)).toBeCloseTo(8.4)
+  })
+})

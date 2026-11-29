@@ -1,0 +1,566 @@
+// Cálculos da caldeiraria. Funções puras: recebem os dados já carregados e devolvem números.
+// Tudo que o painel e o celular mostram de performance, atendimento e risco passa por aqui.
+
+export type Turno = 'DIA' | 'NOITE'
+
+export interface Config {
+  horas_dia: number
+  horas_noite: number
+  meta: number
+  virada_dia: string // 'HH:MM' ou 'HH:MM:SS'
+  virada_noite: string
+  feriados: string[] // 'AAAA-MM-DD'
+  dias_extras: string[] // da planilha: valem para todas as células
+  programados?: DiaProgramado[] // fim de semana/feriado programado no app
+}
+
+/** Fim de semana ou feriado programado: só as células e o turno escolhidos trabalham. */
+export interface DiaProgramado {
+  id?: string
+  data: string
+  turno: Turno | null // null = dia e noite
+  celulas: string[] // vazio = todas
+  motivo?: string | null
+}
+
+/** A célula trabalha neste dia/turno por programação (planilha ou app)? Dias úteis não passam por aqui. */
+export function diaProgramado(cfg: Pick<Config, 'programados'>, data: string, turno: Turno, celulaId: string): boolean {
+  return (cfg.programados ?? []).some(
+    (p) => p.data === data && (!p.turno || p.turno === turno) && (p.celulas.length === 0 || p.celulas.includes(celulaId)),
+  )
+}
+
+export interface Celula {
+  id: string
+  nome: string
+  equipe_id: string | null
+  tipo: 'producao' | 'deck' | 'indiretos'
+  ativo: boolean
+  ordem: number
+}
+
+export interface Equipe {
+  id: string
+  nome: string
+  ordem: number
+}
+
+export interface Colaborador {
+  id: string
+  nome: string
+  celula_id: string | null
+  turno: Turno
+  ativo: boolean
+  horas_liquidas: number | null
+  posto_funcao: string | null
+}
+
+export interface Posto {
+  id: string
+  celula_id: string
+  etapa: string
+  nome: string
+  so_faz: string[]
+  nao_faz: string[]
+  ativo: boolean
+}
+
+export interface TempoPadrao {
+  celula_id: string
+  peca: string
+  modelo: string
+  etapa: number
+  operacao: string
+  tipo: string
+  minutos: number | null
+  celula_mao_obra_id: string | null // quem faz a etapa (RAW -> Robôs); null = a própria célula
+  ativo: boolean
+}
+
+export interface Serie {
+  serie: string
+  modelo: string
+  line_on: string | null
+  line_on_replanejado: string | null
+  familia_maquina: string | null
+  na_tripa: boolean | null
+}
+
+export interface Apontamento {
+  id: string
+  serie: string
+  celula_id: string
+  peca: string
+  etapa: number
+  tipo: 'concluida' | 'retrabalho'
+  em: string
+  turno: Turno | null
+  data_turno: string | null
+  minutos: number | null
+  celula_mao_obra_id: string | null
+  posto_id: string | null
+}
+
+export interface Presenca {
+  data: string
+  turno: Turno
+  colaborador_id: string
+  status: 'presente' | 'faltou' | 'remanejado'
+  remanejado_para_posto: string | null
+}
+
+export interface Parada {
+  id: string
+  celula_id: string
+  posto_id: string | null
+  motivo: string
+  inicio: string
+  fim: string | null
+  data_turno: string | null
+  turno: Turno | null
+}
+
+// ---------------------------------------------------------------- datas e turnos
+
+const FUSO = 'America/Sao_Paulo'
+
+/** Data e hora locais (São Paulo) de um instante, sem depender do fuso do aparelho. */
+export function partesLocais(d: Date): { data: string; minutos: number; diaSemana: number } {
+  const f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+  })
+  const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]))
+  const dias: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
+  return {
+    data: `${p.year}-${p.month}-${p.day}`,
+    minutos: Number(p.hour) * 60 + Number(p.minute),
+    diaSemana: dias[p.weekday as string] ?? 0,
+  }
+}
+
+function hhmm(v: string): number {
+  const [h, m] = v.split(':').map(Number)
+  return h * 60 + (m || 0)
+}
+
+export function somarDias(data: string, n: number): string {
+  const d = new Date(`${data}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+function diaSemanaDe(data: string): number {
+  return new Date(`${data}T12:00:00Z`).getUTCDay()
+}
+
+/** Turno e data do turno de um instante (mesma regra do banco: noite pertence à data em que começou). */
+export function turnoDe(em: Date, cfg: Pick<Config, 'virada_dia' | 'virada_noite'>): { turno: Turno; data: string } {
+  const { data, minutos } = partesLocais(em)
+  const vd = hhmm(cfg.virada_dia)
+  const vn = hhmm(cfg.virada_noite)
+  if (minutos >= vd && minutos < vn) return { turno: 'DIA', data }
+  if (minutos >= vn) return { turno: 'NOITE', data }
+  return { turno: 'NOITE', data: somarDias(data, -1) }
+}
+
+export function ehDiaUtil(data: string, cfg: Pick<Config, 'feriados' | 'dias_extras'>): boolean {
+  if (cfg.feriados.includes(data)) return false
+  if (cfg.dias_extras.includes(data)) return true
+  const ds = diaSemanaDe(data)
+  return ds !== 0 && ds !== 6
+}
+
+/** Próximo dia útil depois de `data`. */
+export function proximoDiaUtil(data: string, cfg: Pick<Config, 'feriados' | 'dias_extras'>): string {
+  let d = somarDias(data, 1)
+  for (let i = 0; i < 15 && !ehDiaUtil(d, cfg); i++) d = somarDias(d, 1)
+  return d
+}
+
+/** Dias úteis entre duas datas, inclusive. */
+export function diasUteis(de: string, ate: string, cfg: Pick<Config, 'feriados' | 'dias_extras'>): string[] {
+  const out: string[] = []
+  for (let d = de; d <= ate; d = somarDias(d, 1)) if (ehDiaUtil(d, cfg)) out.push(d)
+  return out
+}
+
+// ---------------------------------------------------------------- restrição de posto
+
+/** O posto pode fazer este modelo? "Só faz" e "não faz" valem por parte do código (PC500 vale para PC500LC-10M0). */
+export function postoFazModelo(posto: Pick<Posto, 'so_faz' | 'nao_faz'>, modelo: string): boolean {
+  const m = modelo.toUpperCase().replace(/\s+/g, '')
+  const casa = (r: string) => r.trim() !== '' && m.includes(r.toUpperCase().replace(/\s+/g, ''))
+  const so = posto.so_faz.filter((x) => x && x.trim())
+  if (so.length && !so.some(casa)) return false
+  if (posto.nao_faz.some(casa)) return false
+  return true
+}
+
+// ---------------------------------------------------------------- roteiro e entregas
+
+export interface Peca {
+  chave: string // serie|celula|peca
+  serie: string
+  modelo: string
+  celula_id: string
+  peca: string
+  etapas: TempoPadrao[] // em ordem
+  lineOn: string | null // replanejado quando houver
+}
+
+/** Line-on que vale: o replanejado quando houver. */
+export function lineOnEfetivo(s: Pick<Serie, 'line_on' | 'line_on_replanejado'>): string | null {
+  return s.line_on_replanejado ?? s.line_on
+}
+
+/** Índice do tempo padrão por modelo (só linhas ativas). */
+export function indexarTempos(tempos: TempoPadrao[]): Map<string, TempoPadrao[]> {
+  const porModelo = new Map<string, TempoPadrao[]>()
+  for (const t of tempos) {
+    if (!t.ativo) continue
+    const l = porModelo.get(t.modelo) ?? []
+    l.push(t)
+    porModelo.set(t.modelo, l)
+  }
+  return porModelo
+}
+
+/** Peças que cada série da tripa gera: uma por (célula, peça) que tem tempo padrão para o modelo. */
+export function pecasDaTripa(series: Serie[], tempos: TempoPadrao[]): Peca[] {
+  const porModelo = indexarTempos(tempos)
+  const out: Peca[] = []
+  for (const s of series) {
+    const linhas = porModelo.get(s.modelo)
+    if (!linhas) continue
+    const grupos = new Map<string, TempoPadrao[]>()
+    for (const t of linhas) {
+      const k = `${t.celula_id}|${t.peca}`
+      const g = grupos.get(k) ?? []
+      g.push(t)
+      grupos.set(k, g)
+    }
+    for (const [k, etapas] of grupos) {
+      etapas.sort((a, b) => a.etapa - b.etapa)
+      out.push({
+        chave: `${s.serie}|${k}`,
+        serie: s.serie,
+        modelo: s.modelo,
+        celula_id: etapas[0].celula_id,
+        peca: etapas[0].peca,
+        etapas,
+        lineOn: lineOnEfetivo(s),
+      })
+    }
+  }
+  return out
+}
+
+export type Situacao = 'entregue' | 'andamento' | 'pendente' | 'atrasada'
+
+export interface EstadoPeca {
+  peca: Peca
+  feitas: Set<number> // etapas concluídas
+  entregueEm: string | null // instante da conclusão da última etapa (kuraire)
+  proxima: TempoPadrao | null // próxima etapa a fazer
+  situacao: Situacao
+}
+
+/** Índice de apontamentos concluídos: serie|celula|peca -> etapa -> apontamento. */
+export function indexarConcluidas(aps: Apontamento[]): Map<string, Map<number, Apontamento>> {
+  const idx = new Map<string, Map<number, Apontamento>>()
+  for (const a of aps) {
+    if (a.tipo !== 'concluida') continue
+    const k = `${a.serie}|${a.celula_id}|${a.peca}`
+    const m = idx.get(k) ?? new Map<number, Apontamento>()
+    m.set(a.etapa, a)
+    idx.set(k, m)
+  }
+  return idx
+}
+
+/** Peça entregue (kuraire) = última etapa da célula concluída para aquela série. */
+export function estadoDaPeca(p: Peca, concl: Map<string, Map<number, Apontamento>>, hoje: string): EstadoPeca {
+  const m = concl.get(p.chave)
+  const feitas = new Set<number>(m ? [...m.keys()] : [])
+  const ultima = p.etapas[p.etapas.length - 1]
+  const entregueEm = m?.get(ultima.etapa)?.em ?? null
+  const proxima = entregueEm ? null : p.etapas.find((e) => !feitas.has(e.etapa)) ?? null
+  let situacao: Situacao
+  if (entregueEm) situacao = 'entregue'
+  else if (p.lineOn && p.lineOn < hoje) situacao = 'atrasada'
+  else if (feitas.size > 0) situacao = 'andamento'
+  else situacao = 'pendente'
+  return { peca: p, feitas, entregueEm, proxima, situacao }
+}
+
+/** Próximas peças para um posto: ordem do line-on, respeitando restrições e a sequência de etapas. */
+export function filaDoPosto(
+  estados: EstadoPeca[],
+  celulaId: string,
+  etapaNome: string,
+  posto: Pick<Posto, 'so_faz' | 'nao_faz'> | null,
+): EstadoPeca[] {
+  return estados
+    .filter((e) => e.peca.celula_id === celulaId && e.proxima && e.proxima.operacao === etapaNome)
+    .filter((e) => !posto || postoFazModelo(posto, e.peca.modelo))
+    .sort((a, b) =>
+      (a.peca.lineOn ?? '9999').localeCompare(b.peca.lineOn ?? '9999') || a.peca.serie.localeCompare(b.peca.serie),
+    )
+}
+
+// ---------------------------------------------------------------- capacidade e performance
+
+export function horasDoTurno(cfg: Pick<Config, 'horas_dia' | 'horas_noite'>, turno: Turno): number {
+  return turno === 'DIA' ? cfg.horas_dia : cfg.horas_noite
+}
+
+/** Colaboradores que contam na capacidade: ativo e de célula que não é INDIRETOS. */
+export function contaNaCapacidade(c: Colaborador, celulas: Map<string, Celula>): boolean {
+  if (!c.ativo || !c.celula_id) return false
+  const cel = celulas.get(c.celula_id)
+  return !!cel && cel.tipo !== 'indiretos'
+}
+
+/**
+ * Horas disponíveis por célula num turno de uma data.
+ * Presença sem registro = presente. Faltou = sai. Remanejado = conta na célula do posto de destino.
+ */
+export function horasDisponiveis(
+  data: string,
+  turno: Turno,
+  colaboradores: Colaborador[],
+  presencas: Presenca[],
+  postos: Map<string, Posto>,
+  celulas: Map<string, Celula>,
+  cfg: Pick<Config, 'horas_dia' | 'horas_noite'>,
+): Map<string, { horas: number; presentes: number; faltas: number }> {
+  const doTurno = new Map<string, Presenca>()
+  for (const p of presencas) if (p.data === data && p.turno === turno) doTurno.set(p.colaborador_id, p)
+  const out = new Map<string, { horas: number; presentes: number; faltas: number }>()
+  const soma = (cel: string, h: number, presente: boolean) => {
+    const o = out.get(cel) ?? { horas: 0, presentes: 0, faltas: 0 }
+    if (presente) {
+      o.horas += h
+      o.presentes += 1
+    } else o.faltas += 1
+    out.set(cel, o)
+  }
+  for (const c of colaboradores) {
+    if (c.turno !== turno || !contaNaCapacidade(c, celulas)) continue
+    const h = c.horas_liquidas ?? horasDoTurno(cfg, turno)
+    const p = doTurno.get(c.id)
+    if (!p || p.status === 'presente') soma(c.celula_id!, h, true)
+    else if (p.status === 'faltou') soma(c.celula_id!, h, false)
+    else {
+      const destino = p.remanejado_para_posto ? postos.get(p.remanejado_para_posto)?.celula_id : undefined
+      const alvo = destino && celulas.get(destino)?.tipo !== 'indiretos' ? destino : c.celula_id!
+      soma(alvo, h, true)
+    }
+  }
+  return out
+}
+
+export type Cor = 'verde' | 'amarelo' | 'vermelho' | 'neutro'
+
+export function corDaPerformance(perf: number | null, meta: number): Cor {
+  if (perf == null || !Number.isFinite(perf)) return 'neutro'
+  if (perf >= meta) return 'verde'
+  if (perf >= 0.7) return 'amarelo'
+  return 'vermelho'
+}
+
+export interface Periodo {
+  de: string // data do turno inicial (inclusive)
+  ate: string // data do turno final (inclusive)
+  turno: Turno | null // null = dia + noite
+}
+
+export interface Linha {
+  id: string
+  nome: string
+  horasPadrao: number
+  horasDisponiveis: number
+  performance: number | null
+  planejadas: number
+  entregues: number
+  atendimento: number | null
+  presentes: number
+  faltas: number
+  horasParadas: number
+  paradasAbertas: number
+  risco: number
+  cor: Cor
+}
+
+export interface Resumo {
+  celulas: Linha[]
+  equipes: (Linha & { celulas: Linha[] })[]
+  total: Linha
+  risco: EstadoPeca[]
+}
+
+function linhaVazia(id: string, nome: string): Linha {
+  return {
+    id, nome, horasPadrao: 0, horasDisponiveis: 0, performance: null, planejadas: 0, entregues: 0,
+    atendimento: null, presentes: 0, faltas: 0, horasParadas: 0, paradasAbertas: 0, risco: 0, cor: 'neutro',
+  }
+}
+
+function fechar(l: Linha, meta: number): Linha {
+  l.performance = l.horasDisponiveis > 0 ? l.horasPadrao / l.horasDisponiveis : null
+  l.atendimento = l.planejadas > 0 ? l.entregues / l.planejadas : null
+  l.cor = corDaPerformance(l.performance, meta)
+  return l
+}
+
+function somar(a: Linha, b: Linha) {
+  a.horasPadrao += b.horasPadrao
+  a.horasDisponiveis += b.horasDisponiveis
+  a.planejadas += b.planejadas
+  a.entregues += b.entregues
+  a.presentes += b.presentes
+  a.faltas += b.faltas
+  a.horasParadas += b.horasParadas
+  a.paradasAbertas += b.paradasAbertas
+  a.risco += b.risco
+}
+
+/** Minutos de uma parada dentro do período (aberta conta até agora). */
+export function minutosParados(p: Parada, agora: Date): number {
+  const ini = new Date(p.inicio).getTime()
+  const fim = p.fim ? new Date(p.fim).getTime() : agora.getTime()
+  return Math.max(0, (fim - ini) / 60000)
+}
+
+/**
+ * Resumo por célula e por equipe.
+ * - Horas-padrão = soma dos minutos de tempo padrão das etapas concluídas no período ÷ 60,
+ *   creditadas à célula da mão de obra da etapa.
+ * - Horas disponíveis = presentes × horas líquidas do turno, em cada dia útil (e turno) do período até hoje.
+ * - Performance = horas-padrão ÷ horas disponíveis. Paradas não descontam: aparecem ao lado.
+ * - Atendimento = peças entregues ÷ peças com line-on (ou replanejado) até a data final.
+ * - Risco = peça não entregue com line-on em até 1 dia útil.
+ */
+export function resumir(args: {
+  periodo: Periodo
+  agora: Date
+  cfg: Config
+  celulas: Celula[]
+  equipes: Equipe[]
+  colaboradores: Colaborador[]
+  presencas: Presenca[]
+  postos: Posto[]
+  apontamentos: Apontamento[]
+  paradas: Parada[]
+  estados: EstadoPeca[]
+}): Resumo {
+  const { periodo, agora, cfg } = args
+  const hoje = partesLocais(agora).data
+  const mapaCel = new Map(args.celulas.map((c) => [c.id, c]))
+  const mapaPosto = new Map(args.postos.map((p) => [p.id, p]))
+  const linhas = new Map<string, Linha>()
+  const linha = (id: string) => {
+    let l = linhas.get(id)
+    if (!l) {
+      l = linhaVazia(id, mapaCel.get(id)?.nome ?? '?')
+      linhas.set(id, l)
+    }
+    return l
+  }
+  const turnos: Turno[] = periodo.turno ? [periodo.turno] : ['DIA', 'NOITE']
+  const noPeriodo = (data: string | null, turno: Turno | null) =>
+    !!data && data >= periodo.de && data <= periodo.ate && (!periodo.turno || turno === periodo.turno)
+
+  // horas-padrão produzidas: vão para a célula da mão de obra (RAW -> Robôs, usinagem -> Usinagem)
+  for (const a of args.apontamentos) {
+    if (a.tipo !== 'concluida' || !noPeriodo(a.data_turno, a.turno)) continue
+    linha(a.celula_mao_obra_id ?? a.celula_id).horasPadrao += (a.minutos ?? 0) / 60
+  }
+
+  // horas disponíveis: dias úteis do período até hoje. Fim de semana/feriado só conta para a célula e o
+  // turno programados, ou onde houve apontamento/presença registrada (trabalhou sem programar).
+  const ultimo = periodo.ate < hoje ? periodo.ate : hoje
+  const trabalhados = new Set<string>()
+  for (const a of args.apontamentos) if (a.data_turno && a.turno) {
+    trabalhados.add(`${a.data_turno}|${a.turno}|${a.celula_id}`)
+    if (a.celula_mao_obra_id) trabalhados.add(`${a.data_turno}|${a.turno}|${a.celula_mao_obra_id}`)
+  }
+  const colabCel = new Map(args.colaboradores.map((c) => [c.id, c.celula_id]))
+  for (const p of args.presencas) {
+    const destino = p.remanejado_para_posto ? mapaPosto.get(p.remanejado_para_posto)?.celula_id : colabCel.get(p.colaborador_id)
+    if (destino) trabalhados.add(`${p.data}|${p.turno}|${destino}`)
+  }
+  for (let d = periodo.de; d <= ultimo; d = somarDias(d, 1)) {
+    const util = ehDiaUtil(d, cfg)
+    for (const t of turnos) {
+      const disp = horasDisponiveis(d, t, args.colaboradores, args.presencas, mapaPosto, mapaCel, cfg)
+      for (const [cel, v] of disp) {
+        if (!util && !diaProgramado(cfg, d, t, cel) && !trabalhados.has(`${d}|${t}|${cel}`)) continue
+        const l = linha(cel)
+        l.horasDisponiveis += v.horas
+        l.presentes += v.presentes
+        l.faltas += v.faltas
+      }
+    }
+  }
+
+  // paradas
+  for (const p of args.paradas) {
+    if (!noPeriodo(p.data_turno, p.turno) && p.fim) continue
+    const l = linha(p.celula_id)
+    if (noPeriodo(p.data_turno, p.turno)) l.horasParadas += minutosParados(p, agora) / 60
+    if (!p.fim) l.paradasAbertas += 1
+  }
+
+  // atendimento do plano e risco
+  const limiteRisco = proximoDiaUtil(hoje, cfg)
+  const risco: EstadoPeca[] = []
+  for (const e of args.estados) {
+    const l = linha(e.peca.celula_id)
+    if (e.peca.lineOn && e.peca.lineOn <= periodo.ate) {
+      l.planejadas += 1
+      if (e.entregueEm && partesLocais(new Date(e.entregueEm)).data <= periodo.ate) l.entregues += 1
+    }
+    if (!e.entregueEm && e.peca.lineOn && e.peca.lineOn <= limiteRisco) {
+      l.risco += 1
+      risco.push(e)
+    }
+  }
+  risco.sort((a, b) => (a.peca.lineOn ?? '').localeCompare(b.peca.lineOn ?? ''))
+
+  // só células de produção aparecem nas tabelas
+  const celulasProd = args.celulas
+    .filter((c) => c.tipo === 'producao' && c.ativo)
+    .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome))
+  const celLinhas = celulasProd.map((c) => fechar(linha(c.id), cfg.meta))
+
+  const equipes = [...args.equipes].sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome))
+  const eqLinhas = equipes
+    .map((eq) => {
+      const l = { ...linhaVazia(eq.id, eq.nome), celulas: [] as Linha[] }
+      for (const c of celulasProd) if (c.equipe_id === eq.id) {
+        const lc = linha(c.id)
+        l.celulas.push(lc)
+        somar(l, lc)
+      }
+      return Object.assign(fechar(l, cfg.meta), { celulas: l.celulas })
+    })
+    .filter((e) => e.celulas.length > 0)
+  const semEquipe = celulasProd.filter((c) => !c.equipe_id || !equipes.some((e) => e.id === c.equipe_id))
+  if (semEquipe.length) {
+    const l = { ...linhaVazia('sem-equipe', 'Sem equipe'), celulas: [] as Linha[] }
+    for (const c of semEquipe) {
+      const lc = linha(c.id)
+      l.celulas.push(lc)
+      somar(l, lc)
+    }
+    eqLinhas.push(Object.assign(fechar(l, cfg.meta), { celulas: l.celulas }))
+  }
+
+  const total = linhaVazia('total', 'Total')
+  for (const l of celLinhas) somar(total, l)
+  fechar(total, cfg.meta)
+
+  return { celulas: celLinhas, equipes: eqLinhas, total, risco }
+}
