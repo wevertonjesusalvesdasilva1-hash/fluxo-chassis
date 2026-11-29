@@ -1,6 +1,7 @@
-import { useState } from 'react'
-import { modelosSemTempo, type Aba, type Leitura, type Pacote, lerPlanilha } from '../planilha'
-import { Vazio } from '../componentes/ui'
+import { useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { diferencasTripa, modelosSemTempo, type Aba, type Leitura, type Pacote, lerPlanilha } from '../planilha'
+import { dataBR, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { erroTexto, sb } from '../supabase'
 
@@ -19,7 +20,9 @@ export default function Importar() {
   const [leitura, setLeitura] = useState<Leitura | null>(null)
   const [lendo, setLendo] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [partes, setPartes] = useState<Set<Parte>>(new Set(['tripa', 'tempo', 'cadastros', 'parametros']))
+  const [params] = useSearchParams()
+  const soTripa = params.get('so') === 'tripa'
+  const [partes, setPartes] = useState<Set<Parte>>(new Set(soTripa ? ['tripa'] : ['tripa', 'tempo', 'cadastros', 'parametros']))
   const [modo, setModo] = useState<'manter' | 'substituir' | null>(null)
   const [enviando, setEnviando] = useState(false)
   const [resultado, setResultado] = useState<Record<string, Record<string, unknown>> | null>(null)
@@ -72,6 +75,7 @@ export default function Importar() {
   }
 
   const p = leitura?.pacote
+  const dif = useMemo(() => (p?.tripa ? diferencasTripa(p.tripa, d.series) : null), [p, d.series])
   const semTempo = p ? modelosSemTempo(p, partes.has('tempo') ? [] : d.tempos.map((t) => t.modelo)) : []
   const contagens: [string, number | undefined][] = p ? [
     ['Séries na tripa', p.tripa?.length], ['Linhas de tempo padrão', p.tempo_padrao?.length], ['Células', p.celulas?.length],
@@ -99,6 +103,40 @@ export default function Importar() {
 
       {leitura && !resultado && (
         <>
+          {dif && partes.has('tripa') && (
+            <section className="cartao p-4">
+              <h2 className="font-semibold text-marinho">O que muda na tripa</h2>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-slate-50 p-2"><div className="text-2xl font-bold tabular-nums">{dif.novas.length}</div><div className="text-xs text-slate-500">séries novas</div></div>
+                <div className={`rounded-xl p-2 ${dif.mudaram.length ? 'bg-amber-50' : 'bg-slate-50'}`}><div className="text-2xl font-bold tabular-nums text-ambar">{dif.mudaram.length}</div><div className="text-xs text-slate-500">mudaram de replan</div></div>
+                <div className="rounded-xl bg-slate-50 p-2"><div className="text-2xl font-bold tabular-nums">{dif.saem.length}</div><div className="text-xs text-slate-500">saem da tripa</div></div>
+              </div>
+              {dif.mudaram.length > 0 && (
+                <div className="mt-3 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200">
+                  {dif.mudaram.map((m) => (
+                    <div key={m.serie} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                      <span><b>{m.serie}</b> <span className="text-slate-500">· {m.modelo}</span></span>
+                      <span className="shrink-0 tabular-nums">
+                        <s className="text-slate-400">{dataBR(m.de)}</s> → <b>{dataBR(m.para)}</b>
+                        {m.dias != null && m.dias !== 0 && (
+                          <span className={`ml-2 rounded-md px-1.5 py-0.5 text-xs font-semibold ${m.dias > 0 ? 'bg-vermelho/10 text-vermelho' : 'bg-verde/12 text-verde'}`}>
+                            {m.dias > 0 ? `+${m.dias}` : m.dias} dia{Math.abs(m.dias) > 1 ? 's' : ''}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {dif.saem.length > 0 && (
+                <p className="mt-2 text-sm text-slate-500">
+                  Saem da tripa: {dif.saem.slice(0, 12).map((s) => s.serie).join(', ')}{dif.saem.length > 12 ? ` e mais ${dif.saem.length - 12}` : ''}. Os apontamentos delas ficam guardados.
+                </p>
+              )}
+              {dif.voltam.length > 0 && <p className="mt-1 text-sm text-slate-500">Voltam para a tripa: {dif.voltam.join(', ')}.</p>}
+            </section>
+          )}
+
           <section className="cartao p-4">
             <h2 className="mb-2 font-semibold text-marinho">O que veio na planilha</h2>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">

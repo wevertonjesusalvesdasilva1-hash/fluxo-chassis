@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { type EstadoPeca, proximoDiaUtil, somarDias } from '../calculo'
 import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
@@ -68,9 +69,12 @@ export default function Replan() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Replan</h1>
-        <p className="text-slate-500">{SEM_LONGO[ds(d.hoje)][0].toUpperCase() + SEM_LONGO[ds(d.hoje)].slice(1)}, {dataBR(d.hoje)}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Replan</h1>
+          <p className="text-slate-500">{SEM_LONGO[ds(d.hoje)][0].toUpperCase() + SEM_LONGO[ds(d.hoje)].slice(1)}, {dataBR(d.hoje)}</p>
+        </div>
+        {a.admin && <Link to="/importar?so=tripa" className="btn-sec shrink-0 rounded-full text-sm">Atualizar replan</Link>}
       </div>
 
       {faltamAmanha > 0 ? (

@@ -378,3 +378,38 @@ export function modelosSemTempo(p: Pacote, temposExistentes: string[] = []): str
   const com = new Set([...(p.tempo_padrao ?? []).map((t) => t.modelo), ...temposExistentes])
   return [...new Set((p.tripa ?? []).map((t) => t.modelo))].filter((m) => !com.has(m)).sort()
 }
+
+export interface MudancaReplan {
+  serie: string
+  modelo: string
+  de: string | null // replan (ou line-on) que estava no sistema
+  para: string | null // o que vem na planilha
+  dias: number | null // positivo = empurrou para frente
+}
+
+/** O que a tripa da planilha muda em relação ao que está no sistema (antes de carregar). */
+export function diferencasTripa(
+  tripa: NonNullable<Pacote['tripa']>,
+  atuais: { serie: string; modelo: string; line_on: string | null; line_on_replanejado: string | null; familia_maquina: string | null; na_tripa: boolean | null }[],
+) {
+  const efetivo = (lo: string | null, rp: string | null) => rp ?? lo
+  const dias = (a: string | null, b: string | null) =>
+    a && b ? Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000) : null
+  const mapa = new Map(atuais.map((s) => [s.serie, s]))
+  const novas: typeof tripa = []
+  const mudaram: MudancaReplan[] = []
+  const voltam: string[] = []
+  for (const t of tripa) {
+    const s = mapa.get(t.serie)
+    if (!s || s.na_tripa == null) { novas.push(t); continue }
+    if (s.na_tripa === false) voltam.push(t.serie)
+    const de = efetivo(s.line_on, s.line_on_replanejado)
+    const para = efetivo(t.line_on, t.line_on_replanejado)
+    if (de !== para) mudaram.push({ serie: t.serie, modelo: t.modelo, de, para, dias: dias(de, para) })
+  }
+  const naPlanilha = new Set(tripa.map((t) => t.serie))
+  const familias = new Set(tripa.map((t) => t.familia))
+  const saem = atuais.filter((s) => s.na_tripa && s.familia_maquina && familias.has(s.familia_maquina) && !naPlanilha.has(s.serie))
+  mudaram.sort((a, b) => (b.dias ?? 0) - (a.dias ?? 0) || a.serie.localeCompare(b.serie))
+  return { novas, mudaram, saem, voltam }
+}

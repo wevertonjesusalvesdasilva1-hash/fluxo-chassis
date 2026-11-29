@@ -143,3 +143,28 @@ describe('exportar para Excel e importar de novo', () => {
     expect(pacote.postos).toEqual([{ celula: 'LANÇA', etapa: 'TW LANÇA', nome: 'TW LANÇA (MENOS PC500)', so_faz: ['PC210', 'PC200'], nao_faz: ['PC500'], ativo: true, obs: null, ordem: 1 }])
   })
 })
+
+describe('diferenças da tripa (replan do dia)', () => {
+  it('novas, replan mudado (em dias), saem e voltam', async () => {
+    const { diferencasTripa } = await import('./planilha')
+    const atuais = [
+      { serie: 'A', modelo: 'M', line_on: '2026-11-20', line_on_replanejado: '2026-12-01', familia_maquina: 'PC', na_tripa: true },
+      { serie: 'B', modelo: 'M', line_on: '2026-12-02', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+      { serie: 'C', modelo: 'M', line_on: '2026-12-03', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: true },
+      { serie: 'D', modelo: 'M', line_on: '2026-12-03', line_on_replanejado: null, familia_maquina: 'WA', na_tripa: true },
+      { serie: 'E', modelo: 'M', line_on: '2026-12-04', line_on_replanejado: null, familia_maquina: 'PC', na_tripa: false },
+      { serie: 'X', modelo: 'M', line_on: null, line_on_replanejado: null, familia_maquina: null, na_tripa: null },
+    ]
+    const r = diferencasTripa([
+      { serie: 'A', modelo: 'M', familia: 'PC', line_on: '2026-11-20', line_on_replanejado: '2026-12-04' }, // +3
+      { serie: 'B', modelo: 'M', familia: 'PC', line_on: '2026-12-02', line_on_replanejado: null }, // igual
+      { serie: 'E', modelo: 'M', familia: 'PC', line_on: '2026-12-04', line_on_replanejado: null }, // volta
+      { serie: 'N', modelo: 'M', familia: 'PC', line_on: '2026-12-09', line_on_replanejado: null }, // nova
+      { serie: 'X', modelo: 'M', familia: 'PC', line_on: '2026-12-09', line_on_replanejado: null }, // existia fora da tripa (app antigo) = nova
+    ], atuais)
+    expect(r.novas.map((x) => x.serie)).toEqual(['N', 'X'])
+    expect(r.mudaram).toEqual([{ serie: 'A', modelo: 'M', de: '2026-12-01', para: '2026-12-04', dias: 3 }])
+    expect(r.saem.map((x) => x.serie)).toEqual(['C']) // D é WA: a planilha não trouxe WA
+    expect(r.voltam).toEqual(['E'])
+  })
+})
