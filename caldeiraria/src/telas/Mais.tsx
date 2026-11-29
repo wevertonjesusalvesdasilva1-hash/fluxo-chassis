@@ -28,7 +28,15 @@ export default function Mais() {
         ))}
       </div>
       <div className="cartao divide-y divide-slate-100 rounded-2xl">
-        <a href="/" className="flex min-h-14 items-center px-4 text-azul">← Voltar ao Controle de Produção</a>
+        {a.admin && (
+          <a href="/config?aba=usuarios" className="flex min-h-16 items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50">
+            <span>
+              <span className="block font-medium text-slate-900">Configurações</span>
+              <span className="block text-sm text-slate-500">Usuários, senhas, segundo fator e auditoria</span>
+            </span>
+            <span className="text-slate-400">›</span>
+          </a>
+        )}
         <button onClick={sair} className="flex min-h-14 w-full items-center px-4 text-left text-vermelho">Sair ({a.nome})</button>
       </div>
     </div>

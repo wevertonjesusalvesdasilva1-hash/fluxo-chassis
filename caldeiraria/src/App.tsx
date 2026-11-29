@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react'
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { proximoDiaUtil } from './calculo'
 import { useDados } from './dados'
 import { useAcesso } from './sessao'
@@ -52,10 +52,10 @@ function Layout({ children }: { children: ReactNode }) {
     <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+5.5rem)] md:pb-8">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4">
-          <a href="/" className="flex items-center gap-3" title="Voltar ao Controle de Produção">
+          <Link to="/replan" className="flex items-center gap-3">
             <img src="/assets/maquina.svg" alt="" className="h-10 w-10 rounded-xl" />
             <span className="text-lg font-semibold text-slate-900">Caldeiraria</span>
-          </a>
+          </Link>
           <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Principal">
             {links.map((l) => (
               <NavLink key={l.to} to={l.to}
