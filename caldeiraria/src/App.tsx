@@ -51,9 +51,12 @@ function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+5.5rem)] md:pb-8">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4">
+        <div className="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2">
           <Link to="/replan" className="flex items-center gap-3">
-            <img src="/assets/maquina.webp" alt="" className="h-10 w-auto" />
+            <span className="flex shrink-0 flex-col items-center gap-[3px]">
+              <img src="/assets/maquina.webp" alt="" className="h-[38px] w-auto" />
+              <img src="/assets/komatsu.webp" alt="Komatsu" className="h-auto w-[62px]" />
+            </span>
             <span className="text-lg font-semibold text-slate-900">Caldeiraria</span>
           </Link>
           <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Principal">
