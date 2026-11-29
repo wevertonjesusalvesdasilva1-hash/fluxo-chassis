@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { estadoDaPeca, type EstadoPeca, indexarConcluidas, lineOnEfetivo, pecasDaTripa, type Situacao } from '../calculo'
 import { dataBR, dataHora, Selo, situacaoInfo, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
+import { StatusPeca } from '../componentes/StatusPeca'
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
 
@@ -11,6 +12,7 @@ export default function Tripa() {
   const [familia, setFamilia] = useState<string | null>(null)
   const [situacao, setSituacao] = useState<Situacao | null>(null)
   const [foraDaTripa, setForaDaTripa] = useState(false)
+  const [aberta, setAberta] = useState<EstadoPeca | null>(null)
 
   // Inclui séries "fora da tripa" quando pedido (os apontamentos continuam lá).
   const estados = useMemo(() => {
@@ -45,7 +47,7 @@ export default function Tripa() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-marinho">Tripa</h1>
-          <p className="text-sm text-slate-500">{linhas.length} séries · status de cada peça por célula</p>
+          <p className="text-sm text-slate-500">{linhas.length} séries · toque na peça para ver em que processo está</p>
         </div>
         <input className="campo max-w-xs" placeholder="Buscar série ou modelo" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar" />
       </div>
@@ -88,13 +90,14 @@ export default function Tripa() {
                       {pecas.length === 0 ? <span className="text-sm text-ambar">sem tempo padrão para o modelo</span> : (
                         <div className="flex flex-wrap gap-1.5">
                           {pecas.map((e) => (
-                            <span key={e.peca.chave} title={e.entregueEm ? `Entregue ${dataHora(e.entregueEm)}` : `${e.feitas.size} de ${e.peca.etapas.length} etapas`}>
+                            <button key={e.peca.chave} type="button" onClick={() => setAberta(e)} className="cursor-pointer rounded-lg transition hover:brightness-95 hover:ring-2 hover:ring-marinho/30"
+                              title="Ver em que processo está">
                               <Selo classe={situacaoInfo[e.situacao].classe}>
                                 {d.mapaCelulas.get(e.peca.celula_id)?.nome}{e.peca.peca.includes('CABEÇA') ? ' (cabeça)' : ''}
                                 {' · '}
                                 {e.entregueEm ? dataHora(e.entregueEm) : e.situacao === 'andamento' || (e.situacao === 'atrasada' && e.feitas.size) ? `${e.feitas.size}/${e.peca.etapas.length}` : situacaoInfo[e.situacao].rotulo.toLowerCase()}
                               </Selo>
-                            </span>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -107,6 +110,7 @@ export default function Tripa() {
           {linhas.length > 400 && <p className="px-3 py-2 text-sm text-slate-500">Mostrando 400 de {linhas.length}. Use a busca.</p>}
         </div>
       )}
+      {aberta && <StatusPeca e={aberta} aoFechar={() => setAberta(null)} />}
     </div>
   )
 }
