@@ -1,0 +1,83 @@
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --color-marinho: #1f2a44;
+  --color-azul: #2e75b6;
+  --color-verde: #2e9e5b;
+  --color-ambar: #d98a1f;
+  --color-vermelho: #c62828;
+  --color-fundo: #f3f4f6;
+}
+
+html,
+body {
+  background: var(--color-fundo);
+  color: #1e293b;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  font-feature-settings: 'tnum' 1;
+}
+
+@utility cartao {
+  @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+}
+
+@utility btn {
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-azul;
+}
+
+@utility btn-pri {
+  @apply btn bg-marinho text-white hover:bg-[#2a3859] active:bg-[#151d31];
+}
+
+@utility btn-ok {
+  @apply btn bg-verde text-white hover:brightness-110 active:brightness-95;
+}
+
+@utility btn-sec {
+  @apply btn border border-slate-300 bg-white text-marinho hover:bg-slate-50 active:bg-slate-100;
+}
+
+@utility btn-alerta {
+  @apply btn bg-ambar text-white hover:brightness-110;
+}
+
+@utility btn-perigo {
+  @apply btn border border-vermelho/30 bg-white text-vermelho hover:bg-red-50;
+}
+
+@utility chip {
+  @apply inline-flex min-h-12 items-center rounded-xl border px-4 text-[15px] font-medium transition;
+}
+
+@utility chip-on {
+  @apply chip border-marinho bg-marinho text-white;
+}
+
+@utility chip-off {
+  @apply chip border-slate-300 bg-white text-slate-700 hover:border-slate-400;
+}
+
+@utility campo {
+  @apply min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-[15px] text-slate-900 placeholder:text-slate-400 focus:border-azul focus:outline-2 focus:outline-azul/30;
+}
+
+@utility rotulo {
+  @apply mb-1 block text-sm font-medium text-slate-600;
+}
+
+@utility tabela {
+  @apply w-full border-collapse text-sm;
+}
+
+@layer components {
+  .tabela th {
+    @apply border-b border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase;
+  }
+  .tabela td {
+    @apply border-b border-slate-100 px-3 py-2 align-middle;
+  }
+}

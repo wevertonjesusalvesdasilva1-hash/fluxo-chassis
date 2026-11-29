@@ -1,0 +1,223 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  type Apontamento, type Celula, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
+  type Posto, type Presenca, type Serie, type TempoPadrao,
+  estadoDaPeca, indexarConcluidas, partesLocais, pecasDaTripa, somarDias, turnoDe,
+} from './calculo'
+import { sb, todas } from './supabase'
+
+export interface CelulaRow extends Celula {
+  cm_dia: string | null
+  cm_noite: string | null
+}
+export interface EquipeRow extends Equipe {
+  contra_mestres: string | null
+  ativo: boolean
+}
+export interface ColaboradorRow extends Colaborador {
+  obs: string | null
+  user_id: string | null
+}
+export interface PostoRow extends Posto {
+  obs: string | null
+  ordem: number
+}
+export interface TempoRow extends TempoPadrao {
+  id: string
+}
+export interface ParadaRow extends Parada {
+  obs: string | null
+  created_by: string | null
+}
+export interface ApontamentoRow extends Apontamento {
+  operacao: string | null
+  modelo: string | null
+  obs: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface Dados {
+  carregado: boolean
+  erro: string | null
+  cfg: Config & { dias_uteis: number }
+  equipes: EquipeRow[]
+  celulas: CelulaRow[]
+  colaboradores: ColaboradorRow[]
+  postos: PostoRow[]
+  tempos: TempoRow[]
+  series: Serie[]
+  apontamentos: ApontamentoRow[]
+  paradas: ParadaRow[]
+  presencas: (Presenca & { id: string })[]
+  estados: EstadoPeca[]
+  agora: Date
+  hoje: string
+  turnoAtual: { turno: 'DIA' | 'NOITE'; data: string }
+  aoVivo: boolean
+  recarregar: (quais?: Tabela[]) => Promise<void>
+  mapaCelulas: Map<string, CelulaRow>
+  mapaPostos: Map<string, PostoRow>
+}
+
+type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas'
+
+const CFG_PADRAO: Dados['cfg'] = {
+  horas_dia: 8.4, horas_noite: 7.5, meta: 0.85, virada_dia: '06:35', virada_noite: '18:35',
+  feriados: [], dias_extras: [], dias_uteis: 22,
+}
+
+const Ctx = createContext<Dados | null>(null)
+export function useDados(): Dados {
+  const d = useContext(Ctx)
+  if (!d) throw new Error('useDados fora do provedor')
+  return d
+}
+
+/** Quantos dias para trás os apontamentos/paradas/presenças ficam carregados. */
+const JANELA_DIAS = 120
+
+export function ProvedorDados({ children }: { children: ReactNode }) {
+  const [st, setSt] = useState(() => ({
+    carregado: false,
+    erro: null as string | null,
+    cfg: CFG_PADRAO,
+    equipes: [] as EquipeRow[],
+    celulas: [] as CelulaRow[],
+    colaboradores: [] as ColaboradorRow[],
+    postos: [] as PostoRow[],
+    tempos: [] as TempoRow[],
+    series: [] as Serie[],
+    apontamentos: [] as ApontamentoRow[],
+    paradas: [] as ParadaRow[],
+    presencas: [] as (Presenca & { id: string })[],
+  }))
+  const [agora, setAgora] = useState(() => new Date())
+  const [aoVivo, setAoVivo] = useState(false)
+  const desde = useMemo(() => somarDias(partesLocais(new Date()).data, -JANELA_DIAS), [])
+
+  const carregar = useCallback(async (quais: Tabela[]) => {
+    const tem = (t: Tabela) => quais.includes(t)
+    const novo: Partial<typeof st> = {}
+    const tarefas: Promise<void>[] = []
+    if (tem('config'))
+      tarefas.push((async () => {
+        const { data, error } = await sb.from('cal_config').select('*').maybeSingle()
+        if (error) throw error
+        if (data)
+          novo.cfg = {
+            horas_dia: Number(data.horas_dia), horas_noite: Number(data.horas_noite), meta: Number(data.meta),
+            virada_dia: data.virada_dia, virada_noite: data.virada_noite,
+            feriados: data.feriados ?? [], dias_extras: data.dias_extras ?? [], dias_uteis: data.dias_uteis,
+          }
+      })())
+    if (tem('cadastros'))
+      tarefas.push((async () => {
+        const [eq, ce, co, po] = await Promise.all([
+          sb.from('cal_equipes').select('*').order('ordem'),
+          sb.from('cal_celulas').select('*').order('ordem'),
+          todas<ColaboradorRow>((a, b) => sb.from('cal_colaboradores').select('*').order('nome').range(a, b)),
+          todas<PostoRow>((a, b) => sb.from('cal_postos').select('*').order('ordem').range(a, b)),
+        ])
+        if (eq.error) throw eq.error
+        if (ce.error) throw ce.error
+        novo.equipes = eq.data as EquipeRow[]
+        novo.celulas = ce.data as CelulaRow[]
+        novo.colaboradores = co.map((c) => ({ ...c, horas_liquidas: c.horas_liquidas == null ? null : Number(c.horas_liquidas) }))
+        novo.postos = po
+      })())
+    if (tem('tempos'))
+      tarefas.push((async () => {
+        const t = await todas<TempoRow>((a, b) => sb.from('cal_tempo_padrao').select('*').eq('ativo', true).range(a, b))
+        novo.tempos = t.map((x) => ({ ...x, minutos: x.minutos == null ? null : Number(x.minutos) }))
+      })())
+    if (tem('series'))
+      tarefas.push((async () => {
+        novo.series = await todas<Serie>((a, b) =>
+          sb.from('series').select('serie,modelo,line_on,line_on_replanejado,familia_maquina,na_tripa')
+            .not('na_tripa', 'is', null).order('serie').range(a, b))
+      })())
+    if (tem('apontamentos'))
+      tarefas.push((async () => {
+        const a = await todas<ApontamentoRow>((x, y) =>
+          sb.from('cal_apontamentos').select('*').gte('data_turno', desde).order('em').range(x, y))
+        novo.apontamentos = a.map((x) => ({ ...x, minutos: x.minutos == null ? null : Number(x.minutos) }))
+      })())
+    if (tem('paradas'))
+      tarefas.push((async () => {
+        novo.paradas = await todas<ParadaRow>((x, y) =>
+          sb.from('cal_paradas').select('*').or(`data_turno.gte.${desde},fim.is.null`).order('inicio').range(x, y))
+      })())
+    if (tem('presencas'))
+      tarefas.push((async () => {
+        novo.presencas = await todas<Presenca & { id: string }>((x, y) =>
+          sb.from('cal_presencas').select('id,data,turno,colaborador_id,status,remanejado_para_posto').gte('data', desde).range(x, y))
+      })())
+    try {
+      await Promise.all(tarefas)
+      setSt((s) => ({ ...s, ...novo, carregado: true, erro: null }))
+    } catch (e) {
+      setSt((s) => ({ ...s, carregado: true, erro: (e as Error).message ?? String(e) }))
+    }
+    setAgora(new Date())
+  }, [desde])
+
+  // carga inicial
+  useEffect(() => {
+    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas'])
+  }, [carregar])
+
+  // tempo real: qualquer mudança recarrega a tabela (com uma pequena espera para juntar rajadas)
+  const pendentes = useRef(new Set<Tabela>())
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    const agenda = (t: Tabela) => {
+      pendentes.current.add(t)
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => {
+        const q = [...pendentes.current]
+        pendentes.current.clear()
+        carregar(q)
+      }, 600)
+    }
+    const mapa: Record<string, Tabela> = {
+      cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas',
+      cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
+    }
+    let canal = sb.channel('caldeiraria')
+    for (const tabela of Object.keys(mapa))
+      canal = canal.on('postgres_changes', { event: '*', schema: 'fluxo_chassis', table: tabela }, () => agenda(mapa[tabela]))
+    canal.subscribe((s) => setAoVivo(s === 'SUBSCRIBED'))
+    // garantia: a cada 30 s atualiza o que muda no chão de fábrica, mesmo sem tempo real
+    const t = window.setInterval(() => carregar(['apontamentos', 'paradas', 'presencas']), 30000)
+    // relógio (timers de parada, turno atual)
+    const r = window.setInterval(() => setAgora(new Date()), 15000)
+    return () => {
+      sb.removeChannel(canal)
+      window.clearInterval(t)
+      window.clearInterval(r)
+      window.clearTimeout(timer.current)
+    }
+  }, [carregar])
+
+  const hoje = partesLocais(agora).data
+  const estados = useMemo(() => {
+    const ativas = st.series.filter((s) => s.na_tripa)
+    const concl = indexarConcluidas(st.apontamentos)
+    return pecasDaTripa(ativas, st.tempos).map((p) => estadoDaPeca(p, concl, hoje))
+  }, [st.series, st.tempos, st.apontamentos, hoje])
+
+  const valor: Dados = useMemo(() => ({
+    ...st,
+    estados,
+    agora,
+    hoje,
+    turnoAtual: turnoDe(agora, st.cfg),
+    aoVivo,
+    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas']),
+    mapaCelulas: new Map(st.celulas.map((c) => [c.id, c])),
+    mapaPostos: new Map(st.postos.map((p) => [p.id, p])),
+  }), [st, estados, agora, hoje, aoVivo, carregar])
+
+  return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
+}
