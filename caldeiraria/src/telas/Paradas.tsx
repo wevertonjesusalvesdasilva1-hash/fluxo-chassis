@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { serieDaParada } from '../calculo'
+import { prioridadeDa, proximoDiaUtil, serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
 import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
@@ -32,12 +32,14 @@ export default function Paradas() {
   for (const p of abertas) abertasPorCelula.set(p.celula_id, (abertasPorCelula.get(p.celula_id) ?? 0) + 1)
   const listaCelulas = [...minhas, ...todas.filter((c) => !minhasIds.has(c.id))]
   const ehMaterial = motivo === 'Falta de material'
+  const proximo = proximoDiaUtil(d.hoje, d.cfg)
   // séries da célula que ainda faltam, as mais urgentes primeiro
   const seriesDaCelula = d.estados
     .filter((e) => e.peca.celula_id === celulaId && !e.entregueEm)
     .sort((x, y) => (x.peca.lineOn ?? '9999').localeCompare(y.peca.lineOn ?? '9999') || x.peca.serie.localeCompare(y.peca.serie))
     .slice(0, 12)
-  const podeRegistrar = !!motivo && (!ehMaterial || (!!serieSel && obs.trim().length > 1 && !!operador.atividade))
+  // toda parada fica amarrada a uma série do Replan; falta de material também diz o que falta e o que o operador faz
+  const podeRegistrar = !!motivo && !!serieSel && (!ehMaterial || (obs.trim().length > 1 && !!operador.atividade))
 
   async function encerrar(id: string) {
     const erro = await encerrarParada(id)
@@ -143,7 +145,7 @@ export default function Paradas() {
           </div>
           {motivo && (
             <div>
-              <div className="rotulo">{ehMaterial ? 'Qual série está parada?' : 'Série (opcional)'}</div>
+              <div className="rotulo">Qual série está parada?</div>
               {seriesDaCelula.length === 0 ? <p className="text-sm text-slate-500">Nenhuma peça pendente nesta célula.</p> : (
                 <div className="flex flex-wrap gap-2">
                   {seriesDaCelula.map((e) => {
@@ -152,7 +154,9 @@ export default function Paradas() {
                       <button key={e.peca.chave} className={on ? 'chip-on' : 'chip-off'}
                         onClick={() => setSerieSel(on ? null : { serie: e.peca.serie, peca: e.peca.peca })}>
                         <b>{e.peca.serie}</b>
-                        <span className={`ml-1.5 text-sm ${on ? 'opacity-80' : 'text-slate-500'}`}>{dataBR(e.peca.lineOn)}{e.peca.peca.includes('CABEÇA') ? ' · cabeça' : ''}</span>
+                        <span className={`ml-1.5 text-sm ${on ? 'opacity-80' : prioridadeDa(e, d.hoje, proximo) ? 'font-semibold text-vermelho' : 'text-slate-500'}`}>
+                          {dataBR(e.peca.lineOn)}{e.peca.peca.includes('CABEÇA') ? ' · cabeça' : ''}
+                        </span>
                       </button>
                     )
                   })}
@@ -164,9 +168,8 @@ export default function Paradas() {
             <label className="rotulo" htmlFor="obs-parada">{ehMaterial ? 'O que falta?' : 'Observação (opcional)'}</label>
             <input id="obs-parada" className="campo" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300}
               placeholder={ehMaterial ? 'Ex.: Scase, chapa 12,7, kit de fixação' : ''} />
-            {ehMaterial && (!serieSel || obs.trim().length < 2) && (
-              <p className="mt-1 text-sm text-ambar">Para falta de material, escolha a série e diga o que falta.</p>
-            )}
+            {motivo && !serieSel && <p className="mt-1 text-sm text-ambar">Escolha a série que está parada.</p>}
+            {ehMaterial && obs.trim().length < 2 && <p className="mt-1 text-sm text-ambar">Diga o que falta.</p>}
           </div>
           {motivo && <CampoOperador obrigatorio={ehMaterial} valor={operador} aoMudar={setOperador} />}
           <button className="btn-alerta w-full text-base" disabled={!podeRegistrar || salvando} onClick={registrar}>
