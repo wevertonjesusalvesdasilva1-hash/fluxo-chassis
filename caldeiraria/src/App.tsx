@@ -1,10 +1,12 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { useDados } from './dados'
-import { sair, useAcesso } from './sessao'
+import { useAcesso } from './sessao'
 import Apontar from './telas/Apontar'
 import Paradas from './telas/Paradas'
 import Presenca from './telas/Presenca'
+import Mais from './telas/Mais'
+import Replan from './telas/Replan'
 import TurnoAoVivo from './telas/TurnoAoVivo'
 
 const Painel = lazy(() => import('./telas/Painel'))
@@ -20,6 +22,8 @@ function Icone({ d }: { d: string }) {
   )
 }
 const IC = {
+  replan: 'M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 15l2 2 4-4',
+  mais: 'M5 12h.01M12 12h.01M19 12h.01',
   turno: 'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
   apontar: 'M5 12l5 5L20 7',
   parada: 'M10 9v6M14 9v6M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
@@ -28,74 +32,55 @@ const IC = {
 }
 
 function Layout({ children }: { children: ReactNode }) {
-  const a = useAcesso()
   const d = useDados()
-  const links: { to: string; rotulo: string; icone?: string; so?: 'admin' }[] = [
-    { to: '/turno', rotulo: 'Turno', icone: IC.turno },
-    { to: '/apontar', rotulo: 'Apontar', icone: IC.apontar },
+  const links = [
+    { to: '/replan', rotulo: 'Replan', icone: IC.replan },
     { to: '/paradas', rotulo: 'Paradas', icone: IC.parada },
     { to: '/presenca', rotulo: 'Presença', icone: IC.presenca },
-    { to: '/painel', rotulo: 'Painel', icone: IC.painel },
-    { to: '/tripa', rotulo: 'Tripa' },
-    { to: '/cadastros', rotulo: 'Cadastros', so: 'admin' },
-    { to: '/importar', rotulo: 'Carregar planilha', so: 'admin' },
+    { to: '/mais', rotulo: 'Mais', icone: IC.mais },
   ]
-  const visiveis = links.filter((l) => !l.so || a.admin)
-  const celular = visiveis.filter((l) => l.icone)
   return (
-    <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+5rem)] md:pb-8">
-      <header className="sticky top-0 z-30 bg-marinho text-white">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
-          <a href="/" className="flex items-center gap-2.5" title="Voltar ao Controle de Produção">
-            <img src="/assets/maquina.svg" alt="" className="h-8 w-8 rounded-lg" />
-            <span className="leading-tight">
-              <span className="block text-[15px] font-semibold">Caldeiraria</span>
-              <span className="block text-xs text-white/60">Controle de Produção</span>
-            </span>
+    <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+5.5rem)] md:pb-8">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4">
+          <a href="/" className="flex items-center gap-3" title="Voltar ao Controle de Produção">
+            <img src="/assets/maquina.svg" alt="" className="h-10 w-10 rounded-xl" />
+            <span className="text-lg font-semibold text-slate-900">Caldeiraria</span>
           </a>
-          <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Principal">
-            {visiveis.map((l) => (
+          <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Principal">
+            {links.map((l) => (
               <NavLink key={l.to} to={l.to}
-                className={({ isActive }) => `rounded-lg px-3 py-2 text-sm font-medium ${isActive ? 'bg-white/15 text-white' : 'text-white/75 hover:text-white'}`}>
+                className={({ isActive }) => `rounded-lg px-3 py-2 text-[15px] font-medium ${isActive ? 'bg-marinho text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
                 {l.rotulo}
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="hidden items-center gap-1.5 text-white/70 sm:flex" title={d.aoVivo ? 'Atualizando em tempo real' : 'Atualiza a cada 30 s'}>
-              <span className={`h-2 w-2 rounded-full ${d.aoVivo ? 'bg-verde' : 'bg-ambar'}`} />
-              {d.aoVivo ? 'Ao vivo' : '30 s'}
-            </span>
-            <span className="hidden max-w-40 truncate text-white/80 lg:inline">{a.nome}</span>
-            <button className="rounded-lg px-2 py-2 text-white/80 hover:text-white" onClick={sair}>Sair</button>
-          </div>
+          <span className="ml-auto flex items-center gap-1.5 text-sm text-slate-500" title={d.aoVivo ? 'Atualizando em tempo real' : 'Atualiza a cada 30 s'}>
+            <span className={`h-2 w-2 rounded-full ${d.aoVivo ? 'bg-verde' : 'bg-ambar'}`} />
+            <span className="hidden sm:inline">{d.aoVivo ? 'Ao vivo' : 'Atualiza a cada 30 s'}</span>
+          </span>
         </div>
-        {/* no celular, painel/tripa/cadastros ficam numa faixa abaixo do cabeçalho */}
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-2 md:hidden" aria-label="Mais">
-          {visiveis.filter((l) => !l.icone || l.to === '/painel').map((l) => (
-            <NavLink key={l.to} to={l.to}
-              className={({ isActive }) => `shrink-0 rounded-lg px-3 py-1.5 text-sm ${isActive ? 'bg-white/15 text-white' : 'text-white/70'}`}>
-              {l.rotulo}
-            </NavLink>
-          ))}
-        </nav>
       </header>
       {d.erro && (
-        <div className="mx-auto mt-3 max-w-7xl px-4">
+        <div className="mx-auto mt-3 max-w-5xl px-4">
           <p className="rounded-xl border border-vermelho/30 bg-red-50 px-4 py-3 text-sm text-vermelho">
             Não foi possível carregar os dados: {d.erro}
           </p>
         </div>
       )}
-      <main className="mx-auto max-w-7xl px-4 pt-4">
+      <main className="mx-auto max-w-5xl px-4 pt-5">
         {d.carregado ? <Suspense fallback={<p className="text-slate-500">Carregando…</p>}>{children}</Suspense> : <p className="text-slate-500">Carregando…</p>}
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Chão de fábrica">
-        {celular.map((l) => (
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 rounded-t-3xl border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(15,23,42,0.06)] md:hidden" aria-label="Menu">
+        {links.map((l) => (
           <NavLink key={l.to} to={l.to}
-            className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs font-medium ${isActive ? 'text-marinho' : 'text-slate-500'}`}>
-            <Icone d={l.icone!} />
-            {l.rotulo}
+            className={({ isActive }) => `flex min-h-[4.5rem] flex-col items-center justify-center gap-1 text-sm ${isActive ? 'font-medium text-slate-900' : 'text-slate-500'}`}>
+            {({ isActive }) => (
+              <>
+                <span className={`grid h-9 w-16 place-items-center rounded-full ${isActive ? 'bg-marinho text-white' : ''}`}><Icone d={l.icone} /></span>
+                {l.rotulo}
+              </>
+            )}
           </NavLink>
         ))}
       </nav>
@@ -105,16 +90,17 @@ function Layout({ children }: { children: ReactNode }) {
 
 function SoAdmin({ children }: { children: ReactNode }) {
   const a = useAcesso()
-  return a.admin ? <>{children}</> : <Navigate to="/painel" replace />
+  return a.admin ? <>{children}</> : <Navigate to="/replan" replace />
 }
 
 export default function App() {
-  const a = useAcesso()
-  const inicio = a.papel === 'lider' ? '/turno' : '/painel'
+  const inicio = '/replan'
   return (
     <Layout>
       <Routes>
         <Route path="/" element={<Navigate to={inicio} replace />} />
+        <Route path="/replan" element={<Replan />} />
+        <Route path="/mais" element={<Mais />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />
