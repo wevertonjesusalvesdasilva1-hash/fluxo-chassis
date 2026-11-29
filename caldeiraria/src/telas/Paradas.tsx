@@ -1,16 +1,13 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { minutosParados, obsComSerie, serieDaParada } from '../calculo'
+import { minutosParados, serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
 import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
-import { erroTexto, sb } from '../supabase'
 
-export const MOTIVOS = [
-  'Falta de material', 'Máquina/manutenção', 'Arame/gás', 'Aguardando ponte',
-  'Qualidade/retrabalho', 'Sem operador', 'Setup/troca de modelo', 'Outro',
-] as const
+import { encerrarParada, MOTIVOS, registrarParada } from '../paradas'
+export { MOTIVOS }
 
 export default function Paradas() {
   const d = useDados()
@@ -42,8 +39,8 @@ export default function Paradas() {
   const podeRegistrar = !!motivo && (!ehMaterial || (!!serieSel && obs.trim().length > 1))
 
   async function encerrar(id: string) {
-    const { error } = await sb.from('cal_paradas').update({ fim: new Date().toISOString() }).eq('id', id)
-    if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
+    const erro = await encerrarParada(id)
+    if (erro) return avisar({ texto: erro, tom: 'erro' })
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada encerrada', tom: 'ok' })
   }
@@ -52,15 +49,13 @@ export default function Paradas() {
     if (!motivo || !podeRegistrar) return
     const p = postos.find((x) => x.id === postoId)
     const texto = [p && !p.real ? `Etapa ${p.etapa}` : '', obs.trim()].filter(Boolean).join(' · ') || null
-    const base = { celula_id: celulaId, posto_id: p?.real?.id ?? null, motivo }
     setSalvando(true)
-    let { error } = await sb.from('cal_paradas').insert(
-      serieSel ? { ...base, obs: texto, serie: serieSel.serie, peca: serieSel.peca } : { ...base, obs: texto })
-    // sem a migração 4 (coluna serie), a série vai na frente da observação
-    if (error && serieSel && /serie|peca|column/i.test(error.message))
-      ({ error } = await sb.from('cal_paradas').insert({ ...base, obs: obsComSerie(serieSel.serie, serieSel.peca, texto) }))
+    const erro = await registrarParada({
+      celula_id: celulaId!, posto_id: p?.real?.id ?? null, motivo, obs: texto,
+      serie: serieSel?.serie ?? null, peca: serieSel?.peca ?? null,
+    })
     setSalvando(false)
-    if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
+    if (erro) return avisar({ texto: erro, tom: 'erro' })
     setMotivo(null)
     setObs('')
     setSerieSel(null)

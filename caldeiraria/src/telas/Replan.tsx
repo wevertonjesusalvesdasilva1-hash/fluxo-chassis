@@ -5,6 +5,7 @@ import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
 import { useAcesso } from '../sessao'
 import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
+import { encerrarParada, PararPeca, registrarParada } from '../paradas'
 
 type Aba = 'faltam' | 'atraso' | 'entregues'
 const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
@@ -31,6 +32,13 @@ export default function Replan() {
   })
   const { aviso, avisar } = useAviso()
   const { concluir, salvando, modal } = useConcluir(avisar)
+  const [parar, setParar] = useState<EstadoPeca | null>(null)
+  async function encerrar(id: string) {
+    const erro = await encerrarParada(id)
+    if (erro) return avisar({ texto: erro, tom: 'erro' })
+    await d.recarregar(['paradas'])
+    avisar({ texto: 'Parada encerrada', tom: 'ok' })
+  }
 
   const escolherCel = (id: string | null) => {
     setCel(id)
@@ -167,12 +175,24 @@ export default function Replan() {
                 (!serieDaParada(p).peca || serieDaParada(p).peca === e.peca.peca))}
               agora={d.agora}
               atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
-              podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)} />
+              podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)}
+              aoParar={() => setParar(e)} aoEncerrar={encerrar} />
           ))}
           {lista.length > 150 && <p className="text-center text-sm text-slate-500">Mostrando 150 de {lista.length}. Escolha uma célula ou um dia.</p>}
         </div>
       )}
       {modal}
+      {parar && (
+        <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs) => {
+          const erro = await registrarParada({
+            celula_id: parar.peca.celula_id, posto_id: null, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca,
+          })
+          if (erro) return avisar({ texto: erro, tom: 'erro' })
+          setParar(null)
+          await d.recarregar(['paradas'])
+          avisar({ texto: `${parar.peca.serie} parada registrada`, tom: 'ok' })
+        }} />
+      )}
       {aviso}
     </div>
   )
@@ -180,7 +200,9 @@ export default function Replan() {
 
 const SEM_CURTO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, agora, podeEscrever, salvando, aoConcluir }: {
+function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, agora, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar }: {
+  aoParar: () => void
+  aoEncerrar: (id: string) => void
   paradas: Parada[]
   agora: Date
   e: EstadoPeca
@@ -214,8 +236,15 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
       )}
       {paradas.map((p) => (
         <div key={p.id} className="flex items-center justify-between gap-3 border-b-2 border-vermelho bg-red-50 px-4 py-2 text-[15px] font-bold text-vermelho">
-          <span className="min-w-0 truncate">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''}</span>
-          <span className="shrink-0 tabular-nums">{duracao(minutosParados(p, agora))}</span>
+          <span className="min-w-0">
+            <span className="block break-words">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''}</span>
+            <span className="block text-sm font-semibold tabular-nums">há {duracao(minutosParados(p, agora))}</span>
+          </span>
+          {podeEscrever && (
+            <button className="shrink-0 rounded-xl bg-vermelho px-3 py-2.5 text-sm font-bold text-white active:brightness-90" onClick={() => aoEncerrar(p.id)}>
+              Chegou · encerrar
+            </button>
+          )}
         </div>
       ))}
       <div className="p-4">
@@ -262,6 +291,11 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
         {e.proxima && podeEscrever && (
           <button className="btn-ok mt-3 w-full text-base" disabled={salvando} onClick={aoConcluir}>
             {salvando ? 'Salvando…' : `✓ Concluir ${e.proxima.operacao}`}
+          </button>
+        )}
+        {!e.entregueEm && podeEscrever && paradas.length === 0 && (
+          <button className="btn mt-2 w-full border border-vermelho/40 bg-white text-vermelho hover:bg-red-50" onClick={aoParar}>
+            ⏸ Registrar parada
           </button>
         )}
       </div>

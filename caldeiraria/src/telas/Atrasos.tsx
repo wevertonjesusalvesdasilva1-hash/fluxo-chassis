@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { minutosParados, somarDias } from '../calculo'
+import { minutosParados, type Parada, serieDaParada, somarDias } from '../calculo'
 import { MotivoAtraso, type Pendente } from '../conclusao'
 import { dataBR, dataHora, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
@@ -46,10 +46,18 @@ export default function Atrasos() {
 
   // por série
   const filtrados = atrasos.filter((x) => !motivo || (x.motivo_atraso ?? SEM) === motivo)
-  const porSerie = new Map<string, ApontamentoRow[]>()
-  for (const x of filtrados) porSerie.set(x.serie, [...(porSerie.get(x.serie) ?? []), x])
-  const series = [...porSerie.entries()].sort((x, y) =>
-    Math.max(...y[1].map((z) => +new Date(z.em))) - Math.max(...x[1].map((z) => +new Date(z.em))))
+  const porSerie = new Map<string, { atrasos: ApontamentoRow[]; paradas: Parada[] }>()
+  const grupo = (serie: string) => porSerie.get(serie) ?? (porSerie.set(serie, { atrasos: [], paradas: [] }), porSerie.get(serie)!)
+  for (const x of filtrados) grupo(x.serie).atrasos.push(x)
+  // paradas ligadas a uma série (falta de material etc.), no período
+  for (const p of d.paradas) {
+    const sp = serieDaParada(p)
+    if (!sp.serie || !p.data_turno || p.data_turno < desde || (cel && p.celula_id !== cel) || (motivo && p.motivo !== motivo)) continue
+    grupo(sp.serie).paradas.push(p)
+  }
+  const recente = (g: { atrasos: ApontamentoRow[]; paradas: Parada[] }) =>
+    Math.max(0, ...g.atrasos.map((z) => +new Date(z.em)), ...g.paradas.map((z) => +new Date(z.fim ?? d.agora)))
+  const series = [...porSerie.entries()].sort((x, y) => recente(y[1]) - recente(x[1]))
   const serieInfo = new Map(d.series.map((s) => [s.serie, s]))
   const celulasComAtraso = d.celulas.filter((c) => d.apontamentos.some((x) => (x.minutos_atraso ?? 0) > 0 && x.celula_id === c.id))
   const semMotivo = atrasos.filter((x) => !x.motivo_atraso).length
@@ -58,7 +66,7 @@ export default function Atrasos() {
     <div className="space-y-4">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Atrasos</h1>
-        <p className="text-slate-500">Etapas que passaram do tempo padrão e o motivo informado no ok</p>
+        <p className="text-slate-500">Etapas que passaram do tempo padrão e paradas de cada série, com o motivo</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -122,9 +130,11 @@ export default function Atrasos() {
         <h2 className="mb-2 font-semibold text-marinho">Por série{motivo ? ` · ${motivo}` : ''}</h2>
         {series.length === 0 ? <Vazio>Nenhuma série atrasada{motivo ? ' com esse motivo' : ''} no período.</Vazio> : (
           <div className="space-y-2.5">
-            {series.map(([serie, xs]) => {
+            {series.map(([serie, g]) => {
+              const xs = g.atrasos
               const s = serieInfo.get(serie)
-              const total = xs.reduce((t, x) => t + (x.minutos_atraso ?? 0), 0)
+              const parado = g.paradas.reduce((t, p) => t + minutosParados(p, d.agora), 0)
+              const total = xs.reduce((t, x) => t + (x.minutos_atraso ?? 0), 0) + parado
               return (
                 <div key={serie} className="cartao rounded-2xl p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -132,9 +142,27 @@ export default function Atrasos() {
                       <div className="text-lg font-semibold">{serie} <span className="font-normal text-slate-500">· {s?.modelo}</span></div>
                       <div className="text-sm text-slate-500">Replan {dataBR(s?.line_on_replanejado ?? s?.line_on)}</div>
                     </div>
-                    <span className="shrink-0 font-semibold text-vermelho">+{duracao(total)}</span>
+                    <span className="shrink-0 text-right font-semibold text-vermelho">
+                      +{duracao(total)}
+                      {parado > 0 && <span className="block text-xs font-medium text-slate-500">{duracao(parado)} parada</span>}
+                    </span>
                   </div>
                   <div className="mt-2 divide-y divide-slate-100">
+                    {g.paradas.sort((p, q) => p.inicio.localeCompare(q.inicio)).map((p) => {
+                      const sp = serieDaParada(p)
+                      return (
+                        <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                          <span>
+                            <b>{d.mapaCelulas.get(p.celula_id)?.nome}</b> · ⏸ parada · <span className="text-vermelho">{duracao(minutosParados(p, d.agora))}</span>
+                            {!p.fim && <span className="ml-1.5 rounded bg-vermelho px-1.5 text-xs font-bold text-white">aberta</span>}
+                            <span className="block text-slate-500">{dataHora(p.inicio)}{p.fim ? ` até ${dataHora(p.fim)}` : ' · ainda parada'}</span>
+                          </span>
+                          <span className={`rounded-lg px-2 py-1 font-medium ${p.motivo === MATERIAL ? 'bg-ambar/12 text-ambar' : 'bg-vermelho/10 text-vermelho'}`}>
+                            {p.motivo}{sp.texto ? ` · ${sp.texto}` : ''}
+                          </span>
+                        </div>
+                      )
+                    })}
                     {xs.sort((p, q) => p.em.localeCompare(q.em)).map((x) => (
                       <div key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
                         <span>
