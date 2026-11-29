@@ -53,7 +53,7 @@ function Layout({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-5xl items-center gap-3 px-4">
           <Link to="/replan" className="flex items-center gap-3">
-            <img src="/assets/maquina.svg" alt="" className="h-10 w-10 rounded-xl" />
+            <img src="/assets/maquina.webp" alt="" className="h-10 w-auto" />
             <span className="text-lg font-semibold text-slate-900">Caldeiraria</span>
           </Link>
           <nav className="ml-6 hidden items-center gap-1 md:flex" aria-label="Principal">
