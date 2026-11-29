@@ -16,6 +16,7 @@ const Importar = lazy(() => import('./telas/Importar'))
 const Cadastros = lazy(() => import('./telas/Cadastros'))
 const Atrasos = lazy(() => import('./telas/Atrasos'))
 const Competicao = lazy(() => import('./telas/Competicao'))
+const Geral = lazy(() => import('./telas/Geral'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -67,6 +68,10 @@ function Layout({ children }: { children: ReactNode }) {
                 {qtd[l.to] > 0 && <span className="ml-1.5 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white">{qtd[l.to] > 99 ? '99+' : qtd[l.to]}</span>}
               </NavLink>
             ))}
+            <NavLink to="/geral"
+              className={({ isActive }) => `rounded-lg px-3 py-2 text-[15px] font-medium ${isActive ? 'bg-marinho text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+              Geral
+            </NavLink>
           </nav>
           <span className="ml-auto flex items-center gap-1.5 text-sm text-slate-500" title={d.aoVivo ? 'Atualizando em tempo real' : 'Atualiza a cada 30 s'}>
             <span className={`h-2 w-2 rounded-full ${d.aoVivo ? 'bg-verde' : 'bg-ambar'}`} />
@@ -123,6 +128,7 @@ export default function App() {
         <Route path="/mais" element={<Mais />} />
         <Route path="/atrasos" element={<Atrasos />} />
         <Route path="/competicao" element={<Competicao />} />
+        <Route path="/geral" element={<Geral />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />

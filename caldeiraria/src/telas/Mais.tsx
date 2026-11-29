@@ -5,6 +5,7 @@ import { sair, useAcesso } from '../sessao'
 export default function Mais() {
   const a = useAcesso()
   const itens: { to: string; titulo: string; texto: string; admin?: boolean }[] = [
+    { to: '/geral', titulo: 'Geral', texto: 'Lista de todos os componentes: processo atual, entregues e o que falta' },
     { to: '/atrasos', titulo: 'Atrasos', texto: 'Por série e por motivo, com falta de material por célula' },
     { to: '/painel', titulo: 'Painel', texto: 'Performance e atendimento por equipe e célula' },
     { to: '/tripa', titulo: 'Tripa', texto: 'Todas as séries e a situação de cada peça' },
