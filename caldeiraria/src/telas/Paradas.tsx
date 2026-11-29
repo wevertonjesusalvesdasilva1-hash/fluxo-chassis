@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { minutosParados } from '../calculo'
+import { minutosParados, obsComSerie, serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
-import { duracao, hora, useAviso, Vazio } from '../componentes/ui'
+import { dataBR, duracao, hora, useAviso, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { useAcesso } from '../sessao'
 import { erroTexto, sb } from '../supabase'
@@ -20,6 +20,7 @@ export default function Paradas() {
   const [postoId, setPostoId] = useState<string | null>(params.get('posto'))
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
+  const [serieSel, setSerieSel] = useState<{ serie: string; peca: string } | null>(null)
   const [salvando, setSalvando] = useState(false)
   const { aviso, avisar } = useAviso()
 
@@ -32,6 +33,13 @@ export default function Paradas() {
   const abertasPorCelula = new Map<string, number>()
   for (const p of abertas) abertasPorCelula.set(p.celula_id, (abertasPorCelula.get(p.celula_id) ?? 0) + 1)
   const listaCelulas = [...minhas, ...todas.filter((c) => !minhasIds.has(c.id))]
+  const ehMaterial = motivo === 'Falta de material'
+  // séries da célula que ainda faltam, as mais urgentes primeiro
+  const seriesDaCelula = d.estados
+    .filter((e) => e.peca.celula_id === celulaId && !e.entregueEm)
+    .sort((x, y) => (x.peca.lineOn ?? '9999').localeCompare(y.peca.lineOn ?? '9999') || x.peca.serie.localeCompare(y.peca.serie))
+    .slice(0, 12)
+  const podeRegistrar = !!motivo && (!ehMaterial || (!!serieSel && obs.trim().length > 1))
 
   async function encerrar(id: string) {
     const { error } = await sb.from('cal_paradas').update({ fim: new Date().toISOString() }).eq('id', id)
@@ -41,17 +49,21 @@ export default function Paradas() {
   }
 
   async function registrar() {
-    if (!motivo) return
+    if (!motivo || !podeRegistrar) return
     const p = postos.find((x) => x.id === postoId)
+    const texto = [p && !p.real ? `Etapa ${p.etapa}` : '', obs.trim()].filter(Boolean).join(' · ') || null
+    const base = { celula_id: celulaId, posto_id: p?.real?.id ?? null, motivo }
     setSalvando(true)
-    const { error } = await sb.from('cal_paradas').insert({
-      celula_id: celulaId, posto_id: p?.real?.id ?? null, motivo,
-      obs: [p && !p.real ? `Etapa ${p.etapa}` : '', obs.trim()].filter(Boolean).join(' · ') || null,
-    })
+    let { error } = await sb.from('cal_paradas').insert(
+      serieSel ? { ...base, obs: texto, serie: serieSel.serie, peca: serieSel.peca } : { ...base, obs: texto })
+    // sem a migração 4 (coluna serie), a série vai na frente da observação
+    if (error && serieSel && /serie|peca|column/i.test(error.message))
+      ({ error } = await sb.from('cal_paradas').insert({ ...base, obs: obsComSerie(serieSel.serie, serieSel.peca, texto) }))
     setSalvando(false)
     if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
     setMotivo(null)
     setObs('')
+    setSerieSel(null)
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada registrada', tom: 'ok' })
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -78,11 +90,18 @@ export default function Paradas() {
                   <span className="text-xl font-extrabold tabular-nums">{duracao(minutosParados(p, d.agora))}</span>
                 </div>
                 <div className="p-4">
-                  <div className="text-lg font-bold text-slate-900">{p.motivo}</div>
-                  <div className="text-[15px] text-slate-600">
-                    {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'Célula inteira'} · desde {hora(p.inicio)}
-                  </div>
-                  {p.obs && <div className="mt-1 text-[15px] text-slate-700">“{p.obs}”</div>}
+                  {(() => {
+                    const sp = serieDaParada(p)
+                    return (
+                      <>
+                        {sp.serie && <div className="text-2xl font-extrabold text-slate-900">{sp.serie}<span className="ml-2 text-[15px] font-normal text-slate-500">{sp.peca}</span></div>}
+                        <div className="text-lg font-bold text-slate-900">{p.motivo}{sp.texto ? <span className="text-vermelho">: {sp.texto}</span> : null}</div>
+                        <div className="text-[15px] text-slate-600">
+                          {p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome : 'Célula inteira'} · desde {hora(p.inicio)}
+                        </div>
+                      </>
+                    )
+                  })()}
                   {a.podeEscrever && (
                     <button className="btn-pri mt-3 w-full text-base" onClick={() => encerrar(p.id)}>Encerrar parada (voltou a produzir)</button>
                   )}
@@ -100,7 +119,7 @@ export default function Paradas() {
             <div className="rotulo">Célula</div>
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
               {listaCelulas.map((c) => (
-                <button key={c.id} className={`${c.id === celulaId ? 'chip-on' : 'chip-off'} shrink-0`} onClick={() => { setCelulaId(c.id); setPostoId(null) }}>
+                <button key={c.id} className={`${c.id === celulaId ? 'chip-on' : 'chip-off'} shrink-0`} onClick={() => { setCelulaId(c.id); setPostoId(null); setSerieSel(null) }}>
                   {c.nome}
                   {abertasPorCelula.get(c.id) ? <span className="ml-2 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white">{abertasPorCelula.get(c.id)}</span> : null}
                 </button>
@@ -124,12 +143,34 @@ export default function Paradas() {
               ))}
             </div>
           </div>
+          {motivo && (
+            <div>
+              <div className="rotulo">{ehMaterial ? 'Qual série está parada?' : 'Série (opcional)'}</div>
+              {seriesDaCelula.length === 0 ? <p className="text-sm text-slate-500">Nenhuma peça pendente nesta célula.</p> : (
+                <div className="flex flex-wrap gap-2">
+                  {seriesDaCelula.map((e) => {
+                    const on = serieSel?.serie === e.peca.serie && serieSel.peca === e.peca.peca
+                    return (
+                      <button key={e.peca.chave} className={on ? 'chip-on' : 'chip-off'}
+                        onClick={() => setSerieSel(on ? null : { serie: e.peca.serie, peca: e.peca.peca })}>
+                        <b>{e.peca.serie}</b>
+                        <span className={`ml-1.5 text-sm ${on ? 'opacity-80' : 'text-slate-500'}`}>{dataBR(e.peca.lineOn)}{e.peca.peca.includes('CABEÇA') ? ' · cabeça' : ''}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <div>
-            <label className="rotulo" htmlFor="obs-parada">Observação (opcional)</label>
+            <label className="rotulo" htmlFor="obs-parada">{ehMaterial ? 'O que falta?' : 'Observação (opcional)'}</label>
             <input id="obs-parada" className="campo" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300}
-              placeholder={motivo === 'Falta de material' ? 'Qual material?' : ''} />
+              placeholder={ehMaterial ? 'Ex.: Scase, chapa 12,7, kit de fixação' : ''} />
+            {ehMaterial && (!serieSel || obs.trim().length < 2) && (
+              <p className="mt-1 text-sm text-ambar">Para falta de material, escolha a série e diga o que falta.</p>
+            )}
           </div>
-          <button className="btn-alerta w-full text-base" disabled={!motivo || salvando} onClick={registrar}>
+          <button className="btn-alerta w-full text-base" disabled={!podeRegistrar || salvando} onClick={registrar}>
             {salvando ? 'Salvando…' : 'Registrar parada'}
           </button>
         </section>

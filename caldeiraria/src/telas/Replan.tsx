@@ -1,6 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { type EstadoPeca, minutosParados, prioridadeDa, proximoDiaUtil, somarDias } from '../calculo'
+import { type EstadoPeca, minutosParados, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias } from '../calculo'
 import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
 import { type ApontamentoRow, useDados } from '../dados'
 import { useAcesso } from '../sessao'
@@ -45,6 +45,8 @@ export default function Replan() {
     return est.filter((e) => !e.entregueEm && (dia ? e.peca.lineOn === dia : e.peca.lineOn! >= d.hoje))
   }, [d.estados, d.hoje, aba, dia])
 
+  const paradasCel = new Map<string, number>()
+  for (const p of d.paradas) if (!p.fim) paradasCel.set(p.celula_id, (paradasCel.get(p.celula_id) ?? 0) + 1)
   const contaCel = new Map<string, number>()
   for (const e of daAba) contaCel.set(e.peca.celula_id, (contaCel.get(e.peca.celula_id) ?? 0) + 1)
   const celulas = d.celulas
@@ -86,7 +88,7 @@ export default function Replan() {
             <span className="text-2xl">⏸</span>
             <span className="min-w-0 flex-1 text-[15px]">
               <b>{ab.length} parada{ab.length > 1 ? 's' : ''} aberta{ab.length > 1 ? 's' : ''}</b>
-              <span className="block truncate opacity-90">{d.mapaCelulas.get(p0.celula_id)?.nome} · {p0.motivo} · {duracao(minutosParados(p0, d.agora))}</span>
+              <span className="block truncate opacity-90">{d.mapaCelulas.get(p0.celula_id)?.nome}{serieDaParada(p0).serie ? ` · ${serieDaParada(p0).serie}` : ''} · {p0.motivo}{serieDaParada(p0).texto ? `: ${serieDaParada(p0).texto}` : ''} · {duracao(minutosParados(p0, d.agora))}</span>
             </span>
             <span className="shrink-0 font-semibold underline underline-offset-2">Ver</span>
           </Link>
@@ -115,6 +117,7 @@ export default function Replan() {
         {celulas.map((c) => (
           <button key={c.id} className={`${cel === c.id ? 'chip dia-destaque border-transparent' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(c.id)}>
             {c.nome} <span className="ml-1.5 opacity-60">({contaCel.get(c.id) ?? 0})</span>
+            {paradasCel.get(c.id) ? <span className="ml-2 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white ring-2 ring-white">⏸ {paradasCel.get(c.id)}</span> : null}
           </button>
         ))}
       </div>
@@ -160,6 +163,9 @@ export default function Replan() {
             <CartaoPeca key={e.peca.chave} e={e} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''}
               mostrarCelula={!cel} hoje={d.hoje} proximo={amanha}
               previsto={(() => { const pv = e.proxima ? previstoDa(d, e) : null; return pv ? <TextoPrevisto p={pv} agora={d.agora} /> : null })()}
+              paradas={d.paradas.filter((p) => !p.fim && p.celula_id === e.peca.celula_id && serieDaParada(p).serie === e.peca.serie &&
+                (!serieDaParada(p).peca || serieDaParada(p).peca === e.peca.peca))}
+              agora={d.agora}
               atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
               podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)} />
           ))}
@@ -174,7 +180,9 @@ export default function Replan() {
 
 const SEM_CURTO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, podeEscrever, salvando, aoConcluir }: {
+function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, agora, podeEscrever, salvando, aoConcluir }: {
+  paradas: Parada[]
+  agora: Date
   e: EstadoPeca
   previsto: ReactNode
   atrasos: ApontamentoRow[]
@@ -197,13 +205,19 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
     : prio === 'proximo' ? `▶ REPLAN DE ${diaSem.toUpperCase()}`
     : ''
   return (
-    <div className={`cartao overflow-hidden rounded-2xl ${destaque ? 'border-2 border-vermelho shadow-[0_0_0_4px_rgba(198,40,40,0.08)]' : ''}`}>
+    <div className={`cartao overflow-hidden rounded-2xl ${destaque || paradas.length ? 'border-2 border-vermelho shadow-[0_0_0_4px_rgba(198,40,40,0.08)]' : ''}`}>
       {destaque && (
         <div className="flex items-center justify-between gap-3 bg-vermelho px-4 py-2.5 text-[15px] font-extrabold text-white">
           <span>{faixa}</span>
           <span className="shrink-0">Replan {dataBR(e.peca.lineOn)}</span>
         </div>
       )}
+      {paradas.map((p) => (
+        <div key={p.id} className="flex items-center justify-between gap-3 border-b-2 border-vermelho bg-red-50 px-4 py-2 text-[15px] font-bold text-vermelho">
+          <span className="min-w-0 truncate">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''}</span>
+          <span className="shrink-0 tabular-nums">{duracao(minutosParados(p, agora))}</span>
+        </div>
+      ))}
       <div className="p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

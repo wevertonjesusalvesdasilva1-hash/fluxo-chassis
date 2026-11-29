@@ -115,6 +115,8 @@ export interface Presenca {
 export interface Parada {
   id: string
   celula_id: string
+  serie?: string | null // série parada (migração 4); sem a coluna, vem no início da observação
+  peca?: string | null
   posto_id: string | null
   motivo: string
   inicio: string
@@ -722,4 +724,21 @@ export function furaFila(e: EstadoPeca, estados: EstadoPeca[], hoje: string, pro
     .filter((x) => x !== e && x.peca.celula_id === e.peca.celula_id && x.proxima?.operacao === op &&
       prioridadeDa(x, hoje, proximo) && x.peca.lineOn! < e.peca.lineOn!)
     .sort((a, b) => a.peca.lineOn!.localeCompare(b.peca.lineOn!) || a.peca.serie.localeCompare(b.peca.serie))
+}
+
+// ---------------------------------------------------------------- série da parada
+
+const PREFIXO = /^Série (\S+)(?: · ([^·]+?))?(?: · (.*))?$/
+
+/** Série, peça e "o que falta" de uma parada (da coluna ou do texto da observação). */
+export function serieDaParada(p: { serie?: string | null; peca?: string | null; obs?: string | null }): { serie: string | null; peca: string | null; texto: string | null } {
+  if (p.serie) return { serie: p.serie, peca: p.peca ?? null, texto: p.obs ?? null }
+  const m = (p.obs ?? '').match(PREFIXO)
+  if (m) return { serie: m[1], peca: m[2]?.trim() ?? null, texto: m[3]?.trim() || null }
+  return { serie: null, peca: null, texto: p.obs ?? null }
+}
+
+/** Observação com a série na frente, para quando a coluna `serie` ainda não existe. */
+export function obsComSerie(serie: string, peca: string | null, texto: string | null): string {
+  return ['Série ' + serie, peca, texto].filter(Boolean).join(' · ')
 }
