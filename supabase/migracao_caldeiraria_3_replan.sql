@@ -23,7 +23,7 @@ declare
   v_antes date := coalesce(old.line_on_replanejado, old.line_on);
   v_depois date := coalesce(new.line_on_replanejado, new.line_on);
 begin
-  if old.na_tripa is not null and v_antes is not null and v_depois is distinct from v_antes then
+  if old.na_tripa is true and v_antes is not null and v_depois is distinct from v_antes then
     new.replan_anterior := v_antes;
     new.replan_mudou_em := now();
     new.replan_vezes := coalesce(old.replan_vezes, 0) + 1;
