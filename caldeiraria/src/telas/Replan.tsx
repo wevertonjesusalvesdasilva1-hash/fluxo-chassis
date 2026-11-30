@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { type EstadoPeca, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias, type TempoPadrao } from '../calculo'
 import { familiaDasSeries, GrupoPecas } from '../componentes/GrupoPecas'
 import { InformarTempo, TextoComparacao } from '../tempoInformado'
-import { dataBR, duracao, useAviso, Vazio } from '../componentes/ui'
+import { dataBR, dataHora, duracao, Modal, useAviso, Vazio } from '../componentes/ui'
+import { erroTexto, sb } from '../supabase'
 import { type ApontamentoRow, type TempoInformado, useDados } from '../dados'
 import { useAcesso } from '../sessao'
 import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
@@ -25,6 +26,7 @@ export default function Replan() {
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const [dia, setDia] = useState<string | null>(amanha) // null = todos os dias
   const [aba, setAba] = useState<Aba>('faltam')
+  const [desfazer, setDesfazer] = useState<EstadoPeca | null>(null)
   const [cel, setCel] = useState<string | null>(() => {
     try {
       const salvo = localStorage.getItem(CHAVE_CEL)
@@ -192,7 +194,7 @@ export default function Replan() {
               minParada={d.minParada}
               atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
               podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)}
-              aoParar={() => setParar(e)} aoEncerrar={encerrar}
+              aoParar={() => setParar(e)} aoEncerrar={encerrar} aoDesfazer={() => setDesfazer(e)}
               informados={(d.temposInformados ?? []).filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca)}
               aoInformar={(etapa) => setInformar({ e, etapa })} />
           ))}
@@ -205,6 +207,13 @@ export default function Replan() {
           setInformar(null)
           await d.recarregar(['informados'])
           avisar({ texto: `Tempo informado · ${texto}`, tom: 'ok' })
+        }} />
+      )}
+      {desfazer && (
+        <DesfazerEntregue e={desfazer} admin={a.admin} aoFechar={() => setDesfazer(null)} aoFeito={async (texto) => {
+          setDesfazer(null)
+          await d.recarregar(['apontamentos'])
+          avisar({ texto, tom: 'ok' })
         }} />
       )}
       {parar && (
@@ -225,7 +234,8 @@ export default function Replan() {
 
 const SEM_CURTO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar, minParada, informados, aoInformar }: {
+function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar, aoDesfazer, minParada, informados, aoInformar }: {
+  aoDesfazer: () => void
   informados: TempoInformado[]
   aoInformar: (etapa: TempoPadrao) => void
   aoParar: () => void
@@ -333,6 +343,11 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
             {salvando ? 'Salvando…' : `✓ Concluir ${e.proxima.operacao}`}
           </button>
         )}
+        {e.entregueEm && podeEscrever && (
+          <button className="btn mt-3 w-full border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" onClick={aoDesfazer}>
+            ↩ Desfazer entregue
+          </button>
+        )}
         {!e.entregueEm && podeEscrever && paradas.length === 0 && (
           <button className="btn mt-2 w-full border border-vermelho/40 bg-white text-vermelho hover:bg-red-50" onClick={aoParar}>
             ⏸ Registrar parada
@@ -340,5 +355,52 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
         )}
       </div>
     </div>
+  )
+}
+
+/** Desapontar: apaga o ok da última etapa e a peça volta para "Faltam". */
+function DesfazerEntregue({ e, admin, aoFechar, aoFeito }: {
+  e: EstadoPeca
+  admin: boolean
+  aoFechar: () => void
+  aoFeito: (texto: string) => void
+}) {
+  const d = useDados()
+  const [erro, setErro] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  const ultima = e.peca.etapas[e.peca.etapas.length - 1]
+  const ap = d.apontamentos.filter((x) => x.tipo === 'concluida' && x.serie === e.peca.serie && x.celula_id === e.peca.celula_id &&
+    x.peca === e.peca.peca && x.etapa === ultima?.etapa).at(-1)
+
+  async function confirmar() {
+    if (!ap) return
+    setSalvando(true)
+    setErro(null)
+    const { data, error } = await sb.from('cal_apontamentos').delete().eq('id', ap.id).select('id')
+    setSalvando(false)
+    if (error) return setErro(erroTexto(error))
+    if (!data?.length)
+      return setErro('Não foi possível desfazer: só o administrador, ou quem deu o ok (até 12 h depois), pode desapontar.')
+    aoFeito(`${e.peca.serie} · ${ultima.operacao} desapontado: a peça voltou para "Faltam"`)
+  }
+
+  return (
+    <Modal titulo="Desfazer entregue" aoFechar={aoFechar}>
+      <p className="text-[15px] text-slate-600">{e.peca.serie} · {e.peca.modelo} · {e.peca.peca}</p>
+      {ap ? (
+        <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[15px]">
+          O ok da última etapa <b>{ultima.operacao}</b>{ap.em ? <> (dado {dataHora(ap.em)})</> : null} será apagado.
+          A peça volta para <b>Faltam</b> e as outras etapas continuam feitas.
+        </p>
+      ) : <p className="mt-3 text-sm text-ambar">Não achei o ok da última etapa desta peça.</p>}
+      {!admin && <p className="mt-2 text-sm text-slate-500">Líder só desfaz o ok que ele mesmo deu, até 12 h depois.</p>}
+      {erro && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-vermelho">{erro}</p>}
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button className="btn-sec" onClick={aoFechar}>Cancelar</button>
+        <button className="btn bg-vermelho text-white" disabled={!ap || salvando} onClick={confirmar}>
+          {salvando ? 'Desfazendo…' : 'Desfazer'}
+        </button>
+      </div>
+    </Modal>
   )
 }
