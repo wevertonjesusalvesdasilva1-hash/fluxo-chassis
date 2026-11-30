@@ -348,6 +348,11 @@ function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atr
             ↩ Desfazer entregue
           </button>
         )}
+        {!e.entregueEm && e.feitas.size > 0 && podeEscrever && (
+          <button className="mt-2 block w-full text-center text-sm text-slate-500 underline underline-offset-2" onClick={aoDesfazer}>
+            ↩ Apontou errado? Desfazer o último ok
+          </button>
+        )}
         {!e.entregueEm && podeEscrever && paradas.length === 0 && (
           <button className="btn mt-2 w-full border border-vermelho/40 bg-white text-vermelho hover:bg-red-50" onClick={aoParar}>
             ⏸ Registrar parada
@@ -368,9 +373,11 @@ function DesfazerEntregue({ e, admin, aoFechar, aoFeito }: {
   const d = useDados()
   const [erro, setErro] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
-  const ultima = e.peca.etapas[e.peca.etapas.length - 1]
+  // último ok dado nesta peça (a última etapa, quando entregue)
   const ap = d.apontamentos.filter((x) => x.tipo === 'concluida' && x.serie === e.peca.serie && x.celula_id === e.peca.celula_id &&
-    x.peca === e.peca.peca && x.etapa === ultima?.etapa).at(-1)
+    x.peca === e.peca.peca).sort((a, b) => a.em.localeCompare(b.em) || a.etapa - b.etapa).at(-1)
+  const ultima = e.peca.etapas.find((t) => t.etapa === ap?.etapa) ?? { operacao: ap?.operacao ?? '—' }
+  const entregue = !!e.entregueEm
 
   async function confirmar() {
     if (!ap) return
@@ -381,18 +388,18 @@ function DesfazerEntregue({ e, admin, aoFechar, aoFeito }: {
     if (error) return setErro(erroTexto(error))
     if (!data?.length)
       return setErro('Não foi possível desfazer: só o administrador, ou quem deu o ok (até 12 h depois), pode desapontar.')
-    aoFeito(`${e.peca.serie} · ${ultima.operacao} desapontado: a peça voltou para "Faltam"`)
+    aoFeito(`${e.peca.serie} · ${ultima.operacao} desapontado${entregue ? ': a peça voltou para "Faltam"' : ''}`)
   }
 
   return (
-    <Modal titulo="Desfazer entregue" aoFechar={aoFechar}>
+    <Modal titulo={entregue ? 'Desfazer entregue' : 'Desfazer o último ok'} aoFechar={aoFechar}>
       <p className="text-[15px] text-slate-600">{e.peca.serie} · {e.peca.modelo} · {e.peca.peca}</p>
       {ap ? (
         <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[15px]">
-          O ok da última etapa <b>{ultima.operacao}</b>{ap.em ? <> (dado {dataHora(ap.em)})</> : null} será apagado.
-          A peça volta para <b>Faltam</b> e as outras etapas continuam feitas.
+          O ok do <b>{ultima.operacao}</b>{ap.em ? <> (dado {dataHora(ap.em)})</> : null} será apagado
+          {entregue ? <>. A peça volta para <b>Faltam</b> e as outras etapas continuam feitas.</> : <> e a peça volta para essa etapa.</>}
         </p>
-      ) : <p className="mt-3 text-sm text-ambar">Não achei o ok da última etapa desta peça.</p>}
+      ) : <p className="mt-3 text-sm text-ambar">Não achei nenhum ok nesta peça.</p>}
       {!admin && <p className="mt-2 text-sm text-slate-500">Líder só desfaz o ok que ele mesmo deu, até 12 h depois.</p>}
       {erro && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-vermelho">{erro}</p>}
       <div className="mt-4 grid grid-cols-2 gap-2">
