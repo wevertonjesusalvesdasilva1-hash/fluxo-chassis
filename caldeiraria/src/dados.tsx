@@ -93,6 +93,40 @@ const CFG_PADRAO: Dados['cfg'] = {
   feriados: [], dias_extras: [], dias_uteis: 22,
 }
 
+/** Igualdade profunda com saída antecipada (sem montar texto JSON). */
+function igual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const y = b as unknown[]
+    if (a.length !== y.length) return false
+    for (let i = 0; i < a.length; i++) if (!igual(a[i], y[i])) return false
+    return true
+  }
+  const x = a as Record<string, unknown>
+  const y = b as Record<string, unknown>
+  const ks = Object.keys(x)
+  if (ks.length !== Object.keys(y).length) return false
+  for (const k of ks) if (!(k in y) || !igual(x[k], y[k])) return false
+  return true
+}
+
+/** Devolve o valor antigo (mesma referência) quando nada mudou; em listas, reaproveita cada linha igual. */
+function reaproveitar<T>(antigo: T, novo: T): T {
+  if (Array.isArray(antigo) && Array.isArray(novo)) {
+    let tudoIgual = antigo.length === novo.length
+    const saida = novo.map((linha, i) => {
+      const velha = antigo[i]
+      if (velha !== undefined && igual(velha, linha)) return velha
+      tudoIgual = false
+      return linha
+    })
+    return (tudoIgual ? antigo : saida) as T
+  }
+  return igual(antigo, novo) ? antigo : novo
+}
+
 const Ctx = createContext<Dados | null>(null)
 export function useDados(): Dados {
   const d = useContext(Ctx)
@@ -122,7 +156,6 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
   const desde = useMemo(() => somarDias(partesLocais(new Date()).data, -JANELA_DIAS), [])
-  const assinaturas = useRef(new Map<string, string>())
 
   const carregar = useCallback(async (quais: Tabela[]) => {
     const tem = (t: Tabela) => quais.includes(t)
@@ -206,14 +239,14 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       })())
     try {
       await Promise.all(tarefas)
-      const mudou: Partial<typeof st> = {}
-      for (const [k, v] of Object.entries(novo) as [keyof typeof st, unknown][]) {
-        const assinatura = JSON.stringify(v)
-        if (assinaturas.current.get(k) === assinatura) continue
-        assinaturas.current.set(k, assinatura)
-        ;(mudou as Record<string, unknown>)[k] = v
-      }
-      setSt((s) => (Object.keys(mudou).length || !s.carregado || s.erro ? { ...s, ...mudou, carregado: true, erro: null } : s))
+      setSt((s) => {
+        const mudou: Partial<typeof st> = {}
+        for (const [k, v] of Object.entries(novo) as [keyof typeof st, unknown][]) {
+          const r = reaproveitar(s[k] as unknown, v)
+          if (r !== s[k]) (mudou as Record<string, unknown>)[k] = r
+        }
+        return Object.keys(mudou).length || !s.carregado || s.erro ? { ...s, ...mudou, carregado: true, erro: null } : s
+      })
     } catch (e) {
       setSt((s) => ({ ...s, carregado: true, erro: (e as Error).message ?? String(e) }))
     }
@@ -261,7 +294,10 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     const voltar = () => { if (!document.hidden) { ultima = Date.now(); carregar(['apontamentos', 'paradas', 'presencas', 'informados']) } }
     document.addEventListener('visibilitychange', voltar)
     // relógio (timers de parada, turno atual)
-    const r = window.setInterval(() => setAgora(new Date()), 15000)
+    const r = window.setInterval(() => setAgora((a) => {
+      const n = new Date()
+      return Math.floor(n.getTime() / 60000) === Math.floor(a.getTime() / 60000) ? a : n
+    }), 15000)
     return () => {
       sb.removeChannel(canal)
       window.clearInterval(t)
@@ -279,6 +315,8 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   }, [st.series, st.tempos, st.apontamentos, hoje])
 
   const idxAp = useMemo(() => indexarApontamentos(st.apontamentos), [st.apontamentos])
+  const mapaCelulas = useMemo(() => new Map(st.celulas.map((c) => [c.id, c])), [st.celulas])
+  const mapaPostos = useMemo(() => new Map(st.postos.map((p) => [p.id, p])), [st.postos])
   const valor: Dados = useMemo(() => ({
     ...st,
     estados,
@@ -288,10 +326,10 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     aoVivo,
     recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados']),
     idxAp,
-    mapaCelulas: new Map(st.celulas.map((c) => [c.id, c])),
-    mapaPostos: new Map(st.postos.map((p) => [p.id, p])),
+    mapaCelulas,
+    mapaPostos,
     minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),
-  }), [st, estados, agora, hoje, aoVivo, carregar, idxAp])
+  }), [st, estados, agora, hoje, aoVivo, carregar, idxAp, mapaCelulas, mapaPostos])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

@@ -31,7 +31,7 @@ export default function Competicao() {
   const base = useMemo(() => ({
     agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes, colaboradores: d.colaboradores,
     presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos, paradas: d.paradas, estados: d.estados,
-  }), [d])
+  }), [d.agora, d.cfg, d.celulas, d.equipes, d.colaboradores, d.presencas, d.postos, d.apontamentos, d.paradas, d.estados])
   const atual = useMemo(() => placar({ ...base, ...per }), [base, per.de, per.ate]) // eslint-disable-line react-hooks/exhaustive-deps
   const antes = useMemo(() => placar({ ...base, ...ant }), [base, ant.de, ant.ate]) // eslint-disable-line react-hooks/exhaustive-deps
   const vivo = useMemo(() => aoVivo({ ...base, de: d.turnoAtual.data, ate: d.turnoAtual.data, turno: d.turnoAtual.turno, data: d.turnoAtual.data }),
