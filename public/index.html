@@ -16,6 +16,16 @@
     </script>
     <script type="module" crossorigin src="/assets/index-CtrlProd6.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-cCpAo9H5.css">
+      <style>
+      /* Campos preenchidos pelo navegador: fundo claro e texto escuro (o Chrome pintava de cinza-azulado com texto branco). */
+      input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus,input:-webkit-autofill:active{
+        -webkit-box-shadow:0 0 0 1000px #fff inset!important;box-shadow:0 0 0 1000px #fff inset!important;
+        -webkit-text-fill-color:#0f172a!important;caret-color:#0f172a;transition:background-color 9999s ease-out 0s}
+      @media (prefers-color-scheme:dark){
+        input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus,input:-webkit-autofill:active{
+          -webkit-box-shadow:0 0 0 1000px #1e293b inset!important;box-shadow:0 0 0 1000px #1e293b inset!important;
+          -webkit-text-fill-color:#f1f5f9!important;caret-color:#f1f5f9}}
+    </style>
   </head>
   <body>
     <div id="root"></div>
