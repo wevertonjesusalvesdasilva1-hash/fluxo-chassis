@@ -236,7 +236,7 @@ export default function Replan() {
               <span className="min-w-0 text-[20px] leading-6 font-extrabold break-words">{celAtual?.nome ?? 'Todas as células'}</span>
               <span className="shrink-0 rounded-md bg-white/20 px-1.5 text-sm leading-6 font-semibold">trocar ▾</span>
               <select value={cel ?? '*'} onChange={(x) => escolherCel(x.target.value === '*' ? null : x.target.value)} aria-label="Célula"
-                className="absolute inset-0 h-full w-full cursor-pointer bg-white text-[16px] text-slate-900 opacity-0">
+                className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent text-[16px] text-transparent">
                 <option value="*" className="bg-white text-slate-900">Todas as células</option>
                 {celulas.map((c) => (
                   <option key={c.id} value={c.id} className="bg-white text-slate-900">
