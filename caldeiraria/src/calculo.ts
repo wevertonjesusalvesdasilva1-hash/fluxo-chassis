@@ -132,6 +132,12 @@ const FUSO = 'America/Sao_Paulo'
 
 /** Data e hora locais (São Paulo) de um instante, sem depender do fuso do aparelho. */
 export function partesLocais(d: Date): { data: string; minutos: number; diaSemana: number } {
+  // Brasília é UTC−3 fixo (sem horário de verão desde 2019): conta direta, bem mais rápida que o Intl
+  const t = d.getTime()
+  if (Number.isFinite(t)) {
+    const x = new Date(t - 3 * 3600000)
+    return { data: x.toISOString().slice(0, 10), minutos: x.getUTCHours() * 60 + x.getUTCMinutes(), diaSemana: x.getUTCDay() }
+  }
   const f = new Intl.DateTimeFormat('en-CA', {
     timeZone: FUSO, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
@@ -705,21 +711,50 @@ export function somarMinutosProdutivos(de: Date, minutos: number, cfg: Parameter
  * k-ésimo fim mais recente da mesma operação na célula (k = postos dessa etapa: o posto estava
  * ocupado com a peça anterior). Sem nenhum dos dois, não há previsto.
  */
+/** Apontamentos concluídos indexados por peça e por operação da célula (para o previsto de muitas peças de uma vez). */
+export interface IndiceApontamentos {
+  porPeca: Map<string, Apontamento[]> // serie|celula|peca
+  porOperacao: Map<string, number[]> // celula|operação -> instantes, do mais recente para o mais antigo
+}
+export function indexarApontamentos(aps: Apontamento[]): IndiceApontamentos {
+  const porPeca = new Map<string, Apontamento[]>()
+  const porOperacao = new Map<string, number[]>()
+  for (const a of aps) {
+    if (a.tipo !== 'concluida') continue
+    const k = `${a.serie}|${a.celula_id}|${a.peca}`
+    const l = porPeca.get(k)
+    if (l) l.push(a)
+    else porPeca.set(k, [a])
+    const op = (a as { operacao?: string | null }).operacao
+    if (op != null) {
+      const ko = `${a.celula_id}|${op}`
+      const t = porOperacao.get(ko)
+      if (t) t.push(new Date(a.em).getTime())
+      else porOperacao.set(ko, [new Date(a.em).getTime()])
+    }
+  }
+  for (const t of porOperacao.values()) t.sort((x, y) => y - x)
+  return { porPeca, porOperacao }
+}
+
 export function inicioDaEtapa(
-  e: EstadoPeca, apontamentos: Apontamento[], postosNaEtapa: number, antesDe: Date,
+  e: EstadoPeca, apontamentos: Apontamento[], postosNaEtapa: number, antesDe: Date, idx?: IndiceApontamentos,
 ): Date | null {
   if (!e.proxima) return null
   const etapa = e.proxima.etapa
   let ref: number | null = null
-  const anteriores = apontamentos.filter((a) => a.tipo === 'concluida' && a.serie === e.peca.serie &&
-    a.celula_id === e.peca.celula_id && a.peca === e.peca.peca && a.etapa < etapa)
+  const anteriores = (idx ? idx.porPeca.get(`${e.peca.serie}|${e.peca.celula_id}|${e.peca.peca}`) ?? [] : apontamentos)
+    .filter((a) => a.tipo === 'concluida' && a.serie === e.peca.serie && a.celula_id === e.peca.celula_id && a.peca === e.peca.peca && a.etapa < etapa)
   for (const a of anteriores) ref = Math.max(ref ?? 0, new Date(a.em).getTime())
   const op = e.proxima.operacao
-  const mesmos = apontamentos
-    .filter((a) => a.tipo === 'concluida' && a.celula_id === e.peca.celula_id && (a as { operacao?: string | null }).operacao === op &&
-      new Date(a.em).getTime() <= antesDe.getTime())
-    .map((a) => new Date(a.em).getTime())
-    .sort((x, y) => y - x)
+  const ate = antesDe.getTime()
+  const mesmos = idx
+    ? (idx.porOperacao.get(`${e.peca.celula_id}|${op}`) ?? []).filter((t) => t <= ate)
+    : apontamentos
+      .filter((a) => a.tipo === 'concluida' && a.celula_id === e.peca.celula_id && (a as { operacao?: string | null }).operacao === op &&
+        new Date(a.em).getTime() <= ate)
+      .map((a) => new Date(a.em).getTime())
+      .sort((x, y) => y - x)
   const k = Math.max(1, postosNaEtapa)
   if (mesmos.length >= k) ref = Math.max(ref ?? 0, mesmos[k - 1])
   return ref == null ? null : new Date(ref)

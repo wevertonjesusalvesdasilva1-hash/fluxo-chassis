@@ -159,7 +159,7 @@ export default function Replan() {
       feito += c.horasPadrao
     }
     return { plano, feito }
-  }, [d, cel])
+  }, [d.turnoAtual.data, d.turnoAtual.turno, minuto, d.cfg, d.celulas, d.equipes, d.colaboradores, d.presencas, d.postos, d.apontamentos, d.paradas, d.estados, cel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // contador do replan pendente (próximo dia útil)
   const faltamReplan = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha && (!cel || e.peca.celula_id === cel) &&

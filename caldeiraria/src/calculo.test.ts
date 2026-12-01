@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   type Apontamento, type Celula, type Colaborador, type Config, type Posto, type Serie, type TempoPadrao,
-  corDaPerformance, estadoDaPeca, filaDoPosto, horasDisponiveis, indexarConcluidas, inicioDaEtapa, minutosProdutivos, pecasDaTripa,
+  corDaPerformance, estadoDaPeca, filaDoPosto, horasDisponiveis, indexarConcluidas, inicioDaEtapa, partesLocais, minutosProdutivos, pecasDaTripa,
   somarMinutosProdutivos, toleranciaAtraso,
   postoFazModelo, proximoDiaUtil, resumir, turnoDe,
 } from './calculo'
@@ -337,5 +337,20 @@ describe('parada conta só as horas de turno', () => {
     const { minutosParados } = await import('./calculo')
     expect(minutosParados(par('2026-12-01T10:00:00', null), new Date(t('2026-12-01T10:45:00')), cfg, false)).toBe(45)
     expect(minutosParados(par('2026-12-01T17:00:00', '2026-12-02T08:00:00'), new Date())).toBe(900)
+  })
+})
+
+describe('partesLocais (conta direta UTC−3)', () => {
+  it('dá o mesmo que o Intl em America/Sao_Paulo de 2020 a 2030', () => {
+    const f = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+    })
+    const dias: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
+    const ini = Date.parse('2020-01-01T00:00:00Z'), fim = Date.parse('2030-12-31T00:00:00Z')
+    for (let i = 0; i < 5000; i++) {
+      const d = new Date(ini + Math.floor(((i * 7919) % 5000) / 5000 * (fim - ini)) + i * 61000)
+      const p = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]))
+      expect(partesLocais(d)).toEqual({ data: `${p.year}-${p.month}-${p.day}`, minutos: Number(p.hour) * 60 + Number(p.minute), diaSemana: dias[p.weekday] })
+    }
   })
 })

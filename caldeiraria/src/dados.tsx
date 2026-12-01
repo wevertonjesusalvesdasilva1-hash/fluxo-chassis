@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import {
   type Apontamento, type Celula, type DiaProgramado, type Colaborador, type Config, type Equipe, type EstadoPeca, type Parada,
   type Posto, type Presenca, type Serie, type TempoPadrao,
-  celulaTemNoite, estadoDaPeca, indexarConcluidas, minutosParados, partesLocais, pecasDaTripa, somarDias, turnoDe,
+  celulaTemNoite, estadoDaPeca, indexarApontamentos, indexarConcluidas, type IndiceApontamentos, minutosParados, partesLocais, pecasDaTripa, somarDias, turnoDe,
 } from './calculo'
 import { sb, todas } from './supabase'
 
@@ -66,6 +66,8 @@ export interface Dados {
   recarregar: (quais?: Tabela[]) => Promise<void>
   mapaCelulas: Map<string, CelulaRow>
   mapaPostos: Map<string, PostoRow>
+  /** Apontamentos indexados por peça/operação (previsto rápido). */
+  idxAp: IndiceApontamentos
   /** Minutos parados contando só as horas de turno (sem troca de turno, almoço, janta). */
   minParada: (p: Parada) => number
 }
@@ -120,6 +122,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
   const desde = useMemo(() => somarDias(partesLocais(new Date()).data, -JANELA_DIAS), [])
+  const assinaturas = useRef(new Map<string, string>())
 
   const carregar = useCallback(async (quais: Tabela[]) => {
     const tem = (t: Tabela) => quais.includes(t)
@@ -203,7 +206,14 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       })())
     try {
       await Promise.all(tarefas)
-      setSt((s) => ({ ...s, ...novo, carregado: true, erro: null }))
+      const mudou: Partial<typeof st> = {}
+      for (const [k, v] of Object.entries(novo) as [keyof typeof st, unknown][]) {
+        const assinatura = JSON.stringify(v)
+        if (assinaturas.current.get(k) === assinatura) continue
+        assinaturas.current.set(k, assinatura)
+        ;(mudou as Record<string, unknown>)[k] = v
+      }
+      setSt((s) => (Object.keys(mudou).length || !s.carregado || s.erro ? { ...s, ...mudou, carregado: true, erro: null } : s))
     } catch (e) {
       setSt((s) => ({ ...s, carregado: true, erro: (e as Error).message ?? String(e) }))
     }
@@ -236,15 +246,27 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     let canal = sb.channel('caldeiraria')
     for (const tabela of Object.keys(mapa))
       canal = canal.on('postgres_changes', { event: '*', schema: 'fluxo_chassis', table: tabela }, () => agenda(mapa[tabela]))
-    canal.subscribe((s) => setAoVivo(s === 'SUBSCRIBED'))
-    // garantia: a cada 30 s atualiza o que muda no chão de fábrica, mesmo sem tempo real
-    const t = window.setInterval(() => carregar(['apontamentos', 'paradas', 'presencas']), 30000)
+    let conectado = false
+    canal.subscribe((s) => { conectado = s === 'SUBSCRIBED'; setAoVivo(conectado) })
+    // garantia: sem o tempo real, a cada 30 s atualiza o que muda no chão de fábrica;
+    // com ele ligado, só confere a cada 5 min (as mudanças já chegam sozinhas)
+    let ultima = Date.now()
+    const t = window.setInterval(() => {
+      if (document.hidden) return
+      if (conectado && Date.now() - ultima < 5 * 60000) return
+      ultima = Date.now()
+      carregar(['apontamentos', 'paradas', 'presencas'])
+    }, 30000)
+    // ao voltar para o app (celular desbloqueado, aba de volta), atualiza na hora
+    const voltar = () => { if (!document.hidden) { ultima = Date.now(); carregar(['apontamentos', 'paradas', 'presencas', 'informados']) } }
+    document.addEventListener('visibilitychange', voltar)
     // relógio (timers de parada, turno atual)
     const r = window.setInterval(() => setAgora(new Date()), 15000)
     return () => {
       sb.removeChannel(canal)
       window.clearInterval(t)
       window.clearInterval(r)
+      document.removeEventListener('visibilitychange', voltar)
       window.clearTimeout(timer.current)
     }
   }, [carregar])
@@ -256,6 +278,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     return pecasDaTripa(ativas, st.tempos).map((p) => estadoDaPeca(p, concl, hoje))
   }, [st.series, st.tempos, st.apontamentos, hoje])
 
+  const idxAp = useMemo(() => indexarApontamentos(st.apontamentos), [st.apontamentos])
   const valor: Dados = useMemo(() => ({
     ...st,
     estados,
@@ -264,10 +287,11 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     turnoAtual: turnoDe(agora, st.cfg),
     aoVivo,
     recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados']),
+    idxAp,
     mapaCelulas: new Map(st.celulas.map((c) => [c.id, c])),
     mapaPostos: new Map(st.postos.map((p) => [p.id, p])),
     minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),
-  }), [st, estados, agora, hoje, aoVivo, carregar])
+  }), [st, estados, agora, hoje, aoVivo, carregar, idxAp])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }
