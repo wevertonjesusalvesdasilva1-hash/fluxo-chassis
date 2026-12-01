@@ -25,6 +25,8 @@ export default function Competicao() {
   const per = intervalo(escopo, d.hoje, d.turnoAtual.data)
   const ant = periodoAnterior(per.de, per.ate)
   const eu = primeiroNome(a.colaborador_nome ?? a.nome)
+  // Contra-mestre (não admin) só enxerga o próprio perfil na performance.
+  const soMeu = !a.admin
 
   const base = useMemo(() => ({
     agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes, colaboradores: d.colaboradores,
@@ -35,7 +37,8 @@ export default function Competicao() {
   const vivo = useMemo(() => aoVivo({ ...base, de: d.turnoAtual.data, ate: d.turnoAtual.data, turno: d.turnoAtual.turno, data: d.turnoAtual.data }),
     [base, d.turnoAtual.data, d.turnoAtual.turno])
 
-  const lista = visao === 'cm' ? atual.contraMestres : atual.equipes
+  const lista = soMeu ? atual.contraMestres.filter((x) => x.nome === eu) : visao === 'cm' ? atual.contraMestres : atual.equipes
+  const vivoVisivel = soMeu ? vivo.filter((v) => v.nome === eu) : vivo
   const anterior = new Map((visao === 'cm' ? antes.contraMestres : antes.equipes).map((x, i) => [x.id, { pontos: x.pontos, pos: i + 1 }]))
 
   return (
@@ -46,13 +49,13 @@ export default function Competicao() {
       </div>
 
       {/* ao vivo */}
-      {vivo.length > 0 && (
+      {vivoVisivel.length > 0 && (
         <section aria-label="Ao vivo">
           <h2 className="mb-2 flex items-center gap-2 font-semibold text-marinho">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-vermelho" /> Agora · turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'}
           </h2>
           <div className="space-y-2.5">
-            {vivo.map((v, i) => {
+            {vivoVisivel.map((v, i) => {
               const r = v.ritmo
               const cor = r == null ? 'text-slate-400' : r >= 1 ? 'text-verde' : r >= 0.85 ? 'text-ambar' : 'text-vermelho'
               const barra = r == null ? 'bg-slate-300' : r >= 1 ? 'bg-verde' : r >= 0.85 ? 'bg-ambar' : 'bg-vermelho'
@@ -102,14 +105,14 @@ export default function Competicao() {
             ))}
           </div>
         </div>
-        <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/60 p-1">
+        {!soMeu && <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/60 p-1">
           {([['cm', 'Contra-mestres'], ['equipes', 'Equipes']] as const).map(([k, r]) => (
             <button key={k} className={`min-h-11 rounded-xl text-[15px] font-medium ${visao === k ? 'bg-white text-marinho shadow-sm' : 'text-slate-600'}`} onClick={() => setVisao(k)}>{r}</button>
           ))}
-        </div>
-        {lista.length === 0 ? <Vazio>Sem equipes cadastradas.</Vazio> : (
+        </div>}
+        {lista.length === 0 ? <Vazio>{soMeu ? 'Sem dados do seu perfil neste período.' : 'Sem equipes cadastradas.'}</Vazio> : (
           <div className="space-y-2.5">
-            {lista.map((x, i) => <Linha key={x.id} x={x} pos={i + 1} antes={anterior.get(x.id)} meta={d.cfg.meta} souEu={visao === 'cm' && x.nome === eu} />)}
+            {lista.map((x, i) => <Linha key={x.id} x={x} pos={i + 1} antes={anterior.get(x.id)} meta={d.cfg.meta} souEu={(soMeu || visao === 'cm') && x.nome === eu} />)}
           </div>
         )}
         <p className="mt-3 text-xs text-slate-500">
