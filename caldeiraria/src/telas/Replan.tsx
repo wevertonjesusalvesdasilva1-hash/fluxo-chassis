@@ -206,7 +206,9 @@ export default function Replan() {
   function tocarConcluir(e: EstadoPeca) {
     if (largo) {
       setSel(e.peca.chave)
-      if (!info(e).etapa?.passou) confirmar(e)
+      // atrasada: abre a confirmação no meio da tela para escolher o motivo
+      if (info(e).etapa?.passou) setAberta(e.peca.chave)
+      else confirmar(e)
     } else setAberta(e.peca.chave)
   }
   const tocarCartao = (e: EstadoPeca) => (largo ? setSel(e.peca.chave) : setAberta(e.peca.chave))
@@ -234,10 +236,10 @@ export default function Replan() {
               <span className="min-w-0 text-[20px] leading-6 font-extrabold break-words">{celAtual?.nome ?? 'Todas as células'}</span>
               <span className="shrink-0 rounded-md bg-white/20 px-1.5 text-sm leading-6 font-semibold">trocar ▾</span>
               <select value={cel ?? '*'} onChange={(x) => escolherCel(x.target.value === '*' ? null : x.target.value)} aria-label="Célula"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
-                <option value="*">Todas as células</option>
+                className="absolute inset-0 h-full w-full cursor-pointer bg-white text-[16px] text-slate-900 opacity-0">
+                <option value="*" className="bg-white text-slate-900">Todas as células</option>
                 {celulas.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.id} className="bg-white text-slate-900">
                     {c.nome} ({contaCel.get(c.id) ?? 0}){paradasCel.get(c.id) ? ` · ⏸ ${paradasCel.get(c.id)}` : ''}
                   </option>
                 ))}
@@ -345,7 +347,7 @@ export default function Replan() {
         )}
       </div>
 
-      {!largo && naConfirmacao && detalhe(naConfirmacao, 'folha')}
+      {naConfirmacao && detalhe(naConfirmacao, 'folha')}
       {filtros && (
         <Modal titulo="Filtros" aoFechar={() => setFiltros(false)}>
           <div className="space-y-5">
