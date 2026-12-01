@@ -78,11 +78,11 @@ export function useAviso() {
   const [aviso, setAviso] = useState<{ texto: string; tom: 'ok' | 'erro'; acao?: { rotulo: string; fazer: () => void } } | null>(null)
   useEffect(() => {
     if (!aviso) return
-    const t = window.setTimeout(() => setAviso(null), aviso.acao ? 8000 : 4000)
+    const t = window.setTimeout(() => setAviso(null), aviso.acao ? 10000 : 4000)
     return () => window.clearTimeout(t)
   }, [aviso])
   const el = aviso ? (
-    <div role="status" className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex justify-center px-4 md:bottom-6">
+    <div role="status" className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-50 flex justify-center px-4 lg:bottom-6">
       <div className={`flex max-w-lg items-center gap-3 rounded-xl px-4 py-3 text-[15px] text-white shadow-lg ${aviso.tom === 'ok' ? 'bg-marinho' : 'bg-vermelho'}`}>
         <span>{aviso.texto}</span>
         {aviso.acao && (

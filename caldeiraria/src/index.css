@@ -9,6 +9,12 @@
   --color-ambar: #d98a1f;
   --color-vermelho: #c62828;
   --color-fundo: #f3f4f6;
+  /* tela do turno (chão de fábrica) */
+  --color-komatsu: #ffc20e; /* só replan */
+  --color-concluir: #1e9e4a; /* só concluir */
+  --color-atraso: #e24b4a; /* só atraso e parada */
+  --color-atraso-forte: #b42318;
+  --breakpoint-tab: 37.5rem; /* 600 px: tablet em pé */
 }
 
 html,

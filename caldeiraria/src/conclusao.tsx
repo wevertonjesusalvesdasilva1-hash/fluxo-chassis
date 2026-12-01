@@ -30,6 +30,22 @@ export function previstoDa(d: Dados, e: EstadoPeca, agora = d.agora): Previsto |
   return { inicio, previsto, padrao }
 }
 
+/** A etapa já passou do previsto (mesma regra que pede o motivo do atraso)? */
+export function atrasoDaEtapa(d: Dados, e: EstadoPeca, agora = d.agora) {
+  const prev = previstoDa(d, e, agora)
+  if (!prev) return null
+  const temNoite = d.colaboradores.some((c) => c.ativo && c.turno === 'NOITE' && c.celula_id === e.peca.celula_id)
+  const reais = Math.round(minutosProdutivos(prev.inicio, agora, d.cfg, e.peca.celula_id, temNoite) * 10) / 10
+  const atraso = reais - prev.padrao
+  return { ...prev, reais, atraso, passou: atraso > toleranciaAtraso(prev.padrao) }
+}
+
+/** Motivo do atraso escolhido antes de confirmar (tela de confirmação). */
+export interface MotivoEscolhido {
+  motivo: string
+  obs: string
+}
+
 export interface Pendente {
   id: string
   desfazer?: () => void
@@ -45,7 +61,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
   const [salvando, setSalvando] = useState<string | null>(null)
   const [perguntar, setPerguntar] = useState<Pendente | null>(null)
 
-  const executar = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string) => {
+  const executar = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido) => {
     if (!e.proxima) return
     const agora = new Date()
     const prev = tipo === 'concluida' ? previstoDa(d, e, agora) : null
@@ -68,8 +84,9 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       const { error: x } = await sb.from('cal_apontamentos').update({
         inicio_em: prev.inicio.toISOString(), previsto_em: prev.previsto.toISOString(),
         minutos_reais: reais, minutos_atraso: passou ? Math.round(atraso * 10) / 10 : null,
+        ...(passou && motivo ? { motivo_atraso: motivo.motivo, obs_atraso: motivo.obs || null } : {}),
       }).eq('id', data.id)
-      if (!x && passou) atrasou = {
+      if (!x && passou && !motivo) atrasou = {
         id: data.id, serie: e.peca.serie, operacao: e.proxima.operacao, reais, padrao: prev.padrao,
         desfazer: async () => {
           setPerguntar(null)
@@ -87,7 +104,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
     avisar({
       tom: 'ok',
       texto: tipo === 'retrabalho' ? `Retrabalho registrado · ${e.peca.serie}`
-        : ultima ? `${e.peca.peca} ${e.peca.serie} entregue` : `${e.proxima.operacao} concluída · ${e.peca.serie}`,
+        : `Concluído · ${e.peca.serie} ${e.proxima.operacao}${ultima ? ' · peça entregue' : ''}`,
       acao: {
         rotulo: 'Desfazer',
         fazer: async () => {
@@ -101,13 +118,13 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
   }, [d, a, avisar])
 
   // Antes de concluir: se há peça de replan mais cedo esperando a mesma operação na célula, pergunta.
-  const [confirmar, setConfirmar] = useState<{ e: EstadoPeca; postoId: string | null; antes: EstadoPeca[] } | null>(null)
-  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string) => {
+  const [confirmar, setConfirmar] = useState<{ e: EstadoPeca; postoId: string | null; antes: EstadoPeca[]; motivo?: MotivoEscolhido } | null>(null)
+  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido) => {
     if (tipo === 'concluida') {
       const antes = furaFila(e, d.estados, d.hoje, proximoDiaUtil(d.hoje, d.cfg))
-      if (antes.length) return setConfirmar({ e, postoId, antes })
+      if (antes.length) return setConfirmar({ e, postoId, antes, motivo })
     }
-    return executar(e, postoId, tipo, obs)
+    return executar(e, postoId, tipo, obs, motivo)
   }, [d, executar])
 
   const modalConfirmar = confirmar ? (
@@ -126,7 +143,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       </ul>
       <div className="mt-4 grid gap-2">
         <button className="btn-pri" onClick={() => setConfirmar(null)}>Voltar e fazer a do replan antes</button>
-        <button className="btn-sec text-vermelho" onClick={() => { const c = confirmar; setConfirmar(null); executar(c.e, c.postoId) }}>
+        <button className="btn-sec text-vermelho" onClick={() => { const c = confirmar; setConfirmar(null); executar(c.e, c.postoId, 'concluida', undefined, c.motivo) }}>
           Concluir a {confirmar.e.peca.serie} mesmo assim
         </button>
       </div>

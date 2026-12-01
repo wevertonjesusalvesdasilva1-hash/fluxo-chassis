@@ -1,205 +1,334 @@
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { type EstadoPeca, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias, type TempoPadrao } from '../calculo'
+import {
+  type EstadoPeca, minutosProdutivos, type Parada, prioridadeDa, proximoDiaUtil, resumir, serieDaParada, somarDias, type TempoPadrao,
+} from '../calculo'
+import { DesfazerOk } from '../componentes/DesfazerOk'
 import { familiaDasSeries, GrupoPecas } from '../componentes/GrupoPecas'
-import { InformarTempo, TextoComparacao } from '../tempoInformado'
-import { dataBR, dataHora, duracao, Modal, useAviso, Vazio } from '../componentes/ui'
-import { erroTexto, sb } from '../supabase'
-import { type ApontamentoRow, type TempoInformado, useDados } from '../dados'
+import { dataBR, duracao, hora, Modal, useAviso, Vazio } from '../componentes/ui'
+import { atrasoDaEtapa, type MotivoEscolhido, useConcluir } from '../conclusao'
+import { type Dados, useDados } from '../dados'
+import { encerrarParada, MOTIVOS, PararPeca, registrarParada } from '../paradas'
 import { useAcesso } from '../sessao'
-import { previstoDa, TextoPrevisto, useConcluir } from '../conclusao'
-import { encerrarParada, PararPeca, registrarParada } from '../paradas'
+import { InformarTempo, TextoComparacao } from '../tempoInformado'
 
-type Aba = 'faltam' | 'atraso' | 'entregues'
-const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+// Tela do turno do contra-mestre: topo fixo com os números do turno, seletor de célula, abas
+// Agora / Atrasadas / Feitas, cartões compactos e confirmação em 2 toques (Concluir → Confirmar).
+// Celular: 1 coluna + confirmação por baixo. Tablet em pé: 2 colunas. 1024 px ou mais: lista + painel de detalhe.
+
+type Aba = 'agora' | 'atrasadas' | 'feitas'
+const SEM = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB']
 const SEM_LONGO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 const ds = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay()
+const diasEntre = (de: string, ate: string) => Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86400000)
 const CHAVE_CEL = 'cal-replan-celula'
+const CHAVE_FAM = 'cal-replan-familia'
+const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase()
+const ler = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
+const gravar = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* ignora */ } }
 
-/**
- * Tela principal: peças do replan (line-on replanejado, ou o original quando não há) de um dia,
- * com alerta das que ainda faltam. Abre no próximo dia útil.
- */
+function useMinLargura(px: number) {
+  const q = `(min-width: ${px}px)`
+  const [ok, setOk] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(q)
+    const f = () => setOk(mq.matches)
+    f()
+    mq.addEventListener('change', f)
+    return () => mq.removeEventListener('change', f)
+  }, [q])
+  return ok
+}
+
+/** O que a tela precisa saber de cada peça (atraso, replan, previsto). */
+interface Info {
+  atrasada: boolean
+  rotuloAtraso: string // "2d", "3 h 10"
+  linhaPassou: boolean // a data de entrada da máquina já passou
+  etapa: ReturnType<typeof atrasoDaEtapa> // previsto e atraso da etapa atual
+  replan: boolean // peça do replan de hoje ou do próximo dia útil
+}
+
+function infoDa(d: Dados, e: EstadoPeca, proximo: string): Info {
+  const etapa = !e.entregueEm && e.proxima ? atrasoDaEtapa(d, e) : null
+  const linhaPassou = !e.entregueEm && !!e.peca.lineOn && e.peca.lineOn < d.hoje
+  const prio = prioridadeDa(e, d.hoje, proximo)
+  const atrasada = linhaPassou || !!etapa?.passou
+  const rotuloAtraso = linhaPassou ? `${diasEntre(e.peca.lineOn!, d.hoje)}d` : etapa?.passou ? duracao(etapa.atraso) : ''
+  return { atrasada, rotuloAtraso, linhaPassou, etapa, replan: prio === 'hoje' || prio === 'proximo' }
+}
+
+function postoDa(d: Dados, e: EstadoPeca) {
+  if (!e.proxima) return { nome: '', id: null as string | null }
+  const ps = d.postos.filter((p) => p.ativo && p.celula_id === e.peca.celula_id && norm(p.etapa) === norm(e.proxima!.operacao))
+  // posto com o mesmo nome da etapa (ex.: "TW LATERAL LANÇA" no TW LATERAL) não acrescenta nada no cartão
+  const nome = ps.length === 1 && norm(ps[0].nome).startsWith(norm(e.proxima.operacao)) ? ''
+    : ps.length ? ps[0].nome + (ps.length > 1 ? ` +${ps.length - 1}` : '') : ''
+  return { nome, id: ps.length === 1 ? ps[0].id : null }
+}
+
 export default function Replan() {
   const d = useDados()
   const a = useAcesso()
+  const largo = useMinLargura(1024)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
-  const [dia, setDia] = useState<string | null>(amanha) // null = todos os dias
-  const [aba, setAba] = useState<Aba>('faltam')
-  const [desfazer, setDesfazer] = useState<EstadoPeca | null>(null)
+  const [aba, setAba] = useState<Aba>('agora')
+  const [dia, setDia] = useState<string | null>(null) // null = todos os dias
   const [cel, setCel] = useState<string | null>(() => {
-    try {
-      const salvo = localStorage.getItem(CHAVE_CEL)
-      if (salvo) return salvo === '*' ? null : salvo
-    } catch { /* ignora */ }
+    const salvo = ler(CHAVE_CEL)
+    if (salvo) return salvo === '*' ? null : salvo
     return a.celulas[0]?.id ?? null
   })
-  const { aviso, avisar } = useAviso()
-  const { concluir, salvando, modal } = useConcluir(avisar)
+  const [familia, setFamiliaSt] = useState<string | null>(() => ler(CHAVE_FAM) || null)
+  const [filtros, setFiltros] = useState(false)
+  const [sel, setSel] = useState<string | null>(null) // peça escolhida (painel do computador)
+  const [aberta, setAberta] = useState<string | null>(null) // peça na confirmação (celular/tablet)
   const [parar, setParar] = useState<EstadoPeca | null>(null)
   const [informar, setInformar] = useState<{ e: EstadoPeca; etapa: TempoPadrao } | null>(null)
-  const [familia, setFamiliaSt] = useState<string | null>(() => {
-    try { return localStorage.getItem('cal-replan-familia') || null } catch { return null }
-  })
-  const setFamilia = (f: string | null) => {
-    setFamiliaSt(f)
-    try { localStorage.setItem('cal-replan-familia', f ?? '') } catch { /* ignora */ }
-  }
+  const [desfazer, setDesfazer] = useState<EstadoPeca | null>(null)
+  const { aviso, avisar } = useAviso()
+  const { concluir, salvando, modal } = useConcluir(avisar)
+
+  const setFamilia = (f: string | null) => { setFamiliaSt(f); gravar(CHAVE_FAM, f ?? '') }
+  const escolherCel = (id: string | null) => { setCel(id); gravar(CHAVE_CEL, id ?? '*') }
   const famDe = useMemo(() => familiaDasSeries(d.series), [d.series])
+
+  // peças da célula / grupo / dia escolhidos
+  const base = useMemo(() => d.estados.filter((e) => e.peca.lineOn && (!cel || e.peca.celula_id === cel) &&
+    (!familia || famDe.get(e.peca.serie) === familia) && (!dia || e.peca.lineOn === dia)), [d.estados, cel, familia, famDe, dia])
+
+  // atraso/previsto de cada peça (recalcula a cada minuto do relógio)
+  const minuto = Math.floor(d.agora.getTime() / 60000)
+  const infos = useMemo(() => {
+    const m = new Map<string, Info>()
+    for (const e of base) m.set(e.peca.chave, infoDa(d, e, amanha))
+    return m
+  }, [base, minuto, amanha]) // eslint-disable-line react-hooks/exhaustive-deps
+  const info = (e: EstadoPeca) => infos.get(e.peca.chave) ?? infoDa(d, e, amanha)
+
+  // ordem: atrasadas, replan, entrada da máquina mais próxima, previsto
+  const ordem = (x: EstadoPeca, y: EstadoPeca) => {
+    const ix = info(x), iy = info(y)
+    const rx = ix.atrasada ? 0 : ix.replan ? 1 : 2, ry = iy.atrasada ? 0 : iy.replan ? 1 : 2
+    return rx - ry || x.peca.lineOn!.localeCompare(y.peca.lineOn!) ||
+      (ix.etapa?.previsto.getTime() ?? Infinity) - (iy.etapa?.previsto.getTime() ?? Infinity) || x.peca.serie.localeCompare(y.peca.serie)
+  }
+  const agora = base.filter((e) => !e.entregueEm).sort(ordem)
+  const atrasadas = agora.filter((e) => info(e).atrasada)
+  const okNoTurno = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const x of d.apontamentos)
+      if (x.tipo === 'concluida' && x.data_turno === d.turnoAtual.data && x.turno === d.turnoAtual.turno) {
+        const k = `${x.serie}|${x.celula_id}|${x.peca}`
+        if (!m.has(k) || m.get(k)! < x.em) m.set(k, x.em)
+      }
+    return m
+  }, [d.apontamentos, d.turnoAtual.data, d.turnoAtual.turno])
+  const feitas = base.filter((e) => okNoTurno.has(e.peca.chave)).sort((x, y) => okNoTurno.get(y.peca.chave)!.localeCompare(okNoTurno.get(x.peca.chave)!))
+  const lista = aba === 'agora' ? agora : aba === 'atrasadas' ? atrasadas : feitas
+
+  // números do turno (mesmo cálculo do "Turno ao vivo" / ranking ao vivo)
+  const numeros = useMemo(() => {
+    const { turno, data } = d.turnoAtual
+    const r = resumir({
+      periodo: { de: data, ate: data, turno }, agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes,
+      colaboradores: d.colaboradores, presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos, paradas: d.paradas, estados: d.estados,
+    })
+    const vd = d.cfg.virada_dia.slice(0, 5), vn = d.cfg.virada_noite.slice(0, 5)
+    const ini = new Date(`${data}T${turno === 'DIA' ? vd : vn}:00-03:00`)
+    const fim = new Date(`${turno === 'DIA' ? data : somarDias(data, 1)}T${turno === 'DIA' ? vn : vd}:00-03:00`)
+    let plano = 0, feito = 0
+    for (const c of r.celulas) {
+      if (cel && c.id !== cel) continue
+      const total = minutosProdutivos(ini, fim, d.cfg, c.id, true)
+      const decorrido = minutosProdutivos(ini, d.agora < fim ? d.agora : fim, d.cfg, c.id, true)
+      plano += c.horasDisponiveis * d.cfg.meta * (total > 0 ? decorrido / total : 0)
+      feito += c.horasPadrao
+    }
+    return { plano, feito }
+  }, [d, cel])
+
+  // contador do replan pendente (próximo dia útil)
+  const faltamReplan = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha && (!cel || e.peca.celula_id === cel) &&
+    (!familia || famDe.get(e.peca.serie) === familia)).length
+  const abertas = d.paradas.filter((p) => !p.fim)
+  const paradasDa = (e: EstadoPeca) => abertas.filter((p) => p.celula_id === e.peca.celula_id && serieDaParada(p).serie === e.peca.serie &&
+    (!serieDaParada(p).peca || serieDaParada(p).peca === e.peca.peca))
+
+  // células no seletor (com quantas peças "Agora" cada uma tem)
+  const contaCel = new Map<string, number>()
+  for (const e of d.estados)
+    if (!e.entregueEm && e.peca.lineOn && (!familia || famDe.get(e.peca.serie) === familia) && (!dia || e.peca.lineOn === dia))
+      contaCel.set(e.peca.celula_id, (contaCel.get(e.peca.celula_id) ?? 0) + 1)
+  const paradasCel = new Map<string, number>()
+  for (const p of abertas) paradasCel.set(p.celula_id, (paradasCel.get(p.celula_id) ?? 0) + 1)
+  const celulas = d.celulas.filter((c) => c.ativo && c.tipo === 'producao').sort((x, y) => x.ordem - y.ordem)
+  const celAtual = cel ? d.mapaCelulas.get(cel) : undefined
+  const equipe = celAtual?.equipe_id ? d.equipes.find((q) => q.id === celAtual.equipe_id)?.nome : null
+  const nFiltros = (familia ? 1 : 0) + (dia ? 1 : 0)
+  const contaFam = new Map<string, number>()
+  for (const e of d.estados)
+    if (!e.entregueEm && e.peca.lineOn && (!cel || e.peca.celula_id === cel)) {
+      const f = famDe.get(e.peca.serie) ?? ''
+      if (f) contaFam.set(f, (contaFam.get(f) ?? 0) + 1)
+    }
+
+  // peça escolhida no painel (computador)
+  const escolhida = largo ? (lista.find((e) => e.peca.chave === sel) ?? lista[0] ?? null) : null
+  const naConfirmacao = aberta ? d.estados.find((e) => e.peca.chave === aberta) ?? null : null
+
   async function encerrar(id: string) {
     const erro = await encerrarParada(id)
     if (erro) return avisar({ texto: erro, tom: 'erro' })
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada encerrada', tom: 'ok' })
   }
-
-  const escolherCel = (id: string | null) => {
-    setCel(id)
-    try { localStorage.setItem(CHAVE_CEL, id ?? '*') } catch { /* ignora */ }
+  async function confirmar(e: EstadoPeca, motivo?: MotivoEscolhido) {
+    setAberta(null)
+    await concluir(e, null, 'concluida', undefined, motivo)
   }
+  /** "✓ Concluir" no cartão: no computador conclui direto (ou pede o motivo no painel); no celular abre a confirmação. */
+  function tocarConcluir(e: EstadoPeca) {
+    if (largo) {
+      setSel(e.peca.chave)
+      if (!info(e).etapa?.passou) confirmar(e)
+    } else setAberta(e.peca.chave)
+  }
+  const tocarCartao = (e: EstadoPeca) => (largo ? setSel(e.peca.chave) : setAberta(e.peca.chave))
 
-  // peças da aba e do dia (antes do filtro de célula)
-  const daAbaTodas = useMemo(() => {
-    const est = d.estados.filter((e) => e.peca.lineOn)
-    if (aba === 'atraso') return est.filter((e) => !e.entregueEm && e.peca.lineOn! < d.hoje)
-    if (aba === 'entregues') return est.filter((e) => e.entregueEm && (!dia || e.peca.lineOn === dia))
-    return est.filter((e) => !e.entregueEm && (dia ? e.peca.lineOn === dia : e.peca.lineOn! >= d.hoje))
-  }, [d.estados, d.hoje, aba, dia])
-  const contaFam = new Map<string, number>()
-  for (const e of daAbaTodas) { const f = famDe.get(e.peca.serie) ?? ''; if (f) contaFam.set(f, (contaFam.get(f) ?? 0) + 1) }
-  const daAba = familia ? daAbaTodas.filter((e) => famDe.get(e.peca.serie) === familia) : daAbaTodas
-
-  const paradasCel = new Map<string, number>()
-  for (const p of d.paradas) if (!p.fim) paradasCel.set(p.celula_id, (paradasCel.get(p.celula_id) ?? 0) + 1)
-  const contaCel = new Map<string, number>()
-  for (const e of daAba) contaCel.set(e.peca.celula_id, (contaCel.get(e.peca.celula_id) ?? 0) + 1)
-  const celulas = d.celulas
-    .filter((c) => c.ativo && c.tipo === 'producao' && (contaCel.has(c.id) || c.id === cel))
-    .sort((x, y) => x.ordem - y.ordem)
-  const lista = daAba
-    .filter((e) => !cel || e.peca.celula_id === cel)
-    .sort((x, y) => x.peca.lineOn!.localeCompare(y.peca.lineOn!) || x.peca.serie.localeCompare(y.peca.serie))
-
-  // contagens das abas (com o filtro de célula), para os números ao lado
-  const doCel = (e: EstadoPeca) => (!cel || e.peca.celula_id === cel) && (!familia || famDe.get(e.peca.serie) === familia)
-  const nFaltam = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn && (dia ? e.peca.lineOn === dia : e.peca.lineOn >= d.hoje)).length
-  const nAtraso = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn && e.peca.lineOn < d.hoje).length
-  const nEntregues = d.estados.filter((e) => doCel(e) && e.entregueEm && (!dia || e.peca.lineOn === dia)).length
-
-  // alerta do próximo dia útil
-  const faltamAmanha = d.estados.filter((e) => doCel(e) && !e.entregueEm && e.peca.lineOn === amanha).length
-
-  const diaVisivel = dia ?? amanha
-  const rotuloDia = (x: string) => (x === d.hoje ? 'Hoje' : SEM[ds(x)])
-  const vizinhos = [somarDias(diaVisivel, -1), diaVisivel, somarDias(diaVisivel, 1)]
+  const detalhe = (e: EstadoPeca, modo: 'folha' | 'painel') => (
+    <DetalhePeca key={e.peca.chave + modo} e={e} info={info(e)} modo={modo} paradas={paradasDa(e)} podeEscrever={a.podeEscrever}
+      salvando={salvando === e.peca.chave} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''} posto={postoDa(d, e).nome}
+      aoConfirmar={(m) => confirmar(e, m)} aoFechar={() => setAberta(null)} aoParar={() => { setAberta(null); setParar(e) }}
+      aoEncerrar={encerrar} aoInformar={() => { if (!e.proxima) return; setAberta(null); setInformar({ e, etapa: e.proxima }) }}
+      aoDesfazer={() => { setAberta(null); setDesfazer(e) }} />
+  )
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Replan</h1>
-          <p className="text-slate-500">{SEM_LONGO[ds(d.hoje)][0].toUpperCase() + SEM_LONGO[ds(d.hoje)].slice(1)}, {dataBR(d.hoje)}</p>
+    <div className="-mt-5 lg:mt-0 lg:flex lg:h-[calc(100dvh-3.25rem)] lg:flex-col">
+      {/* topo fixo */}
+      <div className="sticky top-0 z-20 -mx-4 space-y-[3px] border-b border-slate-200 bg-white px-4 pt-1 pb-1 shadow-[0_2px_8px_rgba(15,23,42,0.05)] lg:static lg:mx-0 lg:rounded-2xl lg:border lg:px-4">
+        <div className="tab:flex tab:items-center tab:justify-between tab:gap-4">
+          <div className="flex min-w-0 items-center gap-2 tab:flex-1">
+            <div className="relative min-h-12 min-w-0 flex-1 rounded-xl focus-within:outline-2 focus-within:outline-marinho">
+              <div aria-hidden className="pointer-events-none">
+                <div className="flex items-center gap-2 text-sm leading-4 text-slate-700">
+                  <span className="min-w-0">{cel ? equipe ?? 'Sem equipe' : 'Todas as células'} · Turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} · <b className="tabular-nums">{hora(d.agora)}</b></span>
+                  <img src="/assets/komatsu.webp" alt="" className="h-3 w-auto shrink-0 lg:hidden" />
+                </div>
+                <div className="flex items-center gap-1.5 text-[22px] leading-8 font-extrabold text-slate-900 uppercase">
+                  <span className="min-w-0 break-words">{celAtual?.nome ?? 'Todas as células'}</span>
+                  <span className="text-base text-marinho">▾</span>
+                </div>
+              </div>
+              <select value={cel ?? '*'} onChange={(x) => escolherCel(x.target.value === '*' ? null : x.target.value)} aria-label="Célula"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0">
+                <option value="*">Todas as células</option>
+                {celulas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.nome} ({contaCel.get(c.id) ?? 0}){paradasCel.get(c.id) ? ` · ⏸ ${paradasCel.get(c.id)}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button className="relative grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-slate-300 bg-white text-marinho" onClick={() => setFiltros(true)}
+              aria-label={`Filtros${nFiltros ? ` (${nFiltros} ativo${nFiltros > 1 ? 's' : ''})` : ''}`}>
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 6h16M7 12h10M10 18h4" /></svg>
+              {nFiltros > 0 && <span className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-marinho px-1 text-xs font-bold text-white">{nFiltros}</span>}
+            </button>
+          </div>
+          <div className="mt-[3px] grid grid-cols-[1.3fr_1fr_1fr] gap-1.5 tab:mt-0 tab:w-[360px] tab:shrink-0">
+            <Numero rotulo="Plano até agora" valor={`${numeros.plano.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`} />
+            <Numero rotulo="Feito" valor={`${numeros.feito.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} h`} />
+            <Numero rotulo="Atrasadas" valor={String(atrasadas.length)} alerta={atrasadas.length > 0} />
+          </div>
         </div>
-        {a.admin && <Link to="/importar?so=tripa" className="btn-sec shrink-0 rounded-full text-sm">Atualizar replan</Link>}
-      </div>
-
-      {(() => {
-        const ab = d.paradas.filter((p) => !p.fim).sort((x, y) => x.inicio.localeCompare(y.inicio))
-        if (!ab.length) return null
-        const p0 = ab[0]
-        return (
-          <Link to="/paradas" className="flex items-center gap-3 rounded-2xl bg-vermelho px-4 py-3 text-white shadow-[0_0_14px_rgba(198,40,40,0.35)]">
-            <span className="text-2xl">⏸</span>
-            <span className="min-w-0 flex-1 text-[15px]">
-              <b>{ab.length} parada{ab.length > 1 ? 's' : ''} aberta{ab.length > 1 ? 's' : ''}</b>
-              <span className="block truncate opacity-90">{d.mapaCelulas.get(p0.celula_id)?.nome}{serieDaParada(p0).serie ? ` · ${serieDaParada(p0).serie}` : ''} · {p0.motivo}{serieDaParada(p0).texto ? `: ${serieDaParada(p0).texto}` : ''} · {duracao(d.minParada(p0))}</span>
-            </span>
-            <span className="shrink-0 font-semibold underline underline-offset-2">Ver</span>
-          </Link>
-        )
-      })()}
-
-      {faltamAmanha > 0 ? (
-        <button onClick={() => { setDia(amanha); setAba('faltam') }}
-          className="flex w-full items-center gap-3 rounded-2xl border border-vermelho/30 bg-red-50 px-4 py-3 text-left">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-vermelho text-lg font-bold text-white">{faltamAmanha}</span>
-          <span className="text-[15px] text-vermelho">
-            <b>{faltamAmanha === 1 ? 'peça' : 'peças'} do replan de {SEM_LONGO[ds(amanha)]} {dataBR(amanha)}</b> ainda {faltamAmanha === 1 ? 'não entregue' : 'não entregues'}
+        <button onClick={() => { setDia(amanha); setAba('agora') }}
+          className="flex min-h-6 w-full items-center gap-2 rounded-lg bg-komatsu px-2.5 py-0.5 text-left text-sm font-bold text-slate-900"
+          title={`Peças do replan de ${SEM_LONGO[ds(amanha)]} ainda não entregues`}>
+          <span aria-hidden>↻</span>
+          <span>
+            {faltamReplan > 0
+              ? `Replan ${SEM[ds(amanha)].toLowerCase()} ${dataBR(amanha)}: ${faltamReplan === 1 ? 'falta 1 peça' : `faltam ${faltamReplan} peças`}`
+              : `Replan ${SEM[ds(amanha)].toLowerCase()} ${dataBR(amanha)} atendido${cel ? ' nesta célula' : ''}`}
           </span>
         </button>
-      ) : d.estados.length > 0 && (
-        <p className="rounded-2xl border border-verde/30 bg-verde/8 px-4 py-3 text-[15px] text-verde">
-          Replan de {SEM_LONGO[ds(amanha)]} {dataBR(amanha)} atendido{cel ? ' nesta célula' : ''}.
-        </p>
-      )}
-
-      <GrupoPecas valor={familia} aoMudar={setFamilia} contagem={contaFam} total={daAbaTodas.length} />
-
-      {/* células */}
-      <div className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-3" role="group" aria-label="Célula">
-        <button className={`${!cel ? 'chip dia-destaque border-transparent' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(null)}>
-          Todas <span className="ml-1.5 opacity-60">({daAba.length})</span>
-        </button>
-        {celulas.map((c) => (
-          <button key={c.id} className={`${cel === c.id ? 'chip dia-destaque border-transparent' : 'chip-off'} shrink-0 rounded-full uppercase`} onClick={() => escolherCel(c.id)}>
-            {c.nome} <span className="ml-1.5 opacity-60">({contaCel.get(c.id) ?? 0})</span>
-            {paradasCel.get(c.id) ? <span className="ml-2 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white ring-2 ring-white">⏸ {paradasCel.get(c.id)}</span> : null}
-          </button>
-        ))}
-      </div>
-
-      {/* abas */}
-      <div className="flex gap-6 overflow-x-auto border-b border-slate-200" role="tablist">
-        {([['faltam', 'Faltam', nFaltam], ['atraso', 'Com atraso', nAtraso], ['entregues', 'Entregues', nEntregues]] as const).map(([k, r, n]) => (
-          <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
-            className={`flex min-h-12 shrink-0 items-center gap-2 border-b-2 text-[17px] ${aba === k ? 'border-marinho font-medium text-marinho' : 'border-transparent text-slate-500'}`}>
-            {r}
-            <span className={`rounded-full px-2 text-sm font-semibold ${aba === k ? (k === 'atraso' && n ? 'bg-vermelho/12 text-vermelho' : 'bg-marinho/10 text-marinho') : 'bg-slate-100 text-slate-500'}`}>{n}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* dia (não se aplica a "com atraso") */}
-      {aba !== 'atraso' && (
-        <div className="cartao flex items-center gap-1 rounded-2xl p-1.5">
-          <button className={`min-h-11 rounded-xl px-3 text-[15px] ${dia === null ? 'dia-destaque font-semibold' : 'text-slate-700'}`} onClick={() => setDia(null)}>Todos</button>
-          <span className="mx-1 h-6 w-px bg-slate-200" />
-          <button className="min-h-11 px-2 text-slate-500" aria-label="Dia anterior" onClick={() => setDia(somarDias(diaVisivel, -1))}>‹</button>
-          <div className="flex flex-1 justify-center gap-1">
-            {vizinhos.map((x) => (
-              <button key={x} onClick={() => setDia(x)}
-                className={`min-h-11 rounded-xl px-3 text-[15px] whitespace-nowrap ${dia === x ? 'dia-destaque font-semibold' : 'text-slate-500'}`}>
-                {rotuloDia(x)} <b className={dia === x ? '' : 'text-slate-800'}>{x.slice(8)}</b>
-              </button>
-            ))}
-          </div>
-          <button className="min-h-11 px-2 text-slate-500" aria-label="Próximo dia" onClick={() => setDia(somarDias(diaVisivel, 1))}>›</button>
-        </div>
-      )}
-
-      {/* lista */}
-      {lista.length === 0 ? (
-        <Vazio>
-          {d.estados.length === 0 ? 'Nenhuma peça na tripa. O supervisor carrega a planilha em Mais → Carregar planilha.'
-            : aba === 'faltam' ? 'Nada faltando aqui.' : aba === 'atraso' ? 'Nenhuma peça atrasada.' : 'Nenhuma peça entregue aqui.'}
-        </Vazio>
-      ) : (
-        <div className="space-y-2.5">
-          {lista.slice(0, 150).map((e) => (
-            <CartaoPeca key={e.peca.chave} e={e} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''}
-              mostrarCelula={!cel} hoje={d.hoje} proximo={amanha}
-              previsto={(() => { const pv = e.proxima ? previstoDa(d, e) : null; return pv ? <TextoPrevisto p={pv} agora={d.agora} /> : null })()}
-              paradas={d.paradas.filter((p) => !p.fim && p.celula_id === e.peca.celula_id && serieDaParada(p).serie === e.peca.serie &&
-                (!serieDaParada(p).peca || serieDaParada(p).peca === e.peca.peca))}
-              minParada={d.minParada}
-              atrasos={d.apontamentos.filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca && (x.minutos_atraso ?? 0) > 0)}
-              podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave} aoConcluir={() => concluir(e)}
-              aoParar={() => setParar(e)} aoEncerrar={encerrar} aoDesfazer={() => setDesfazer(e)}
-              informados={(d.temposInformados ?? []).filter((x) => x.serie === e.peca.serie && x.celula_id === e.peca.celula_id && x.peca === e.peca.peca)}
-              aoInformar={(etapa) => setInformar({ e, etapa })} />
+        {abertas.length > 0 && (
+          <Link to="/paradas" className="flex min-h-7 items-center justify-between gap-2 rounded-lg bg-atraso-forte px-2.5 text-sm font-bold text-white">
+            <span className="truncate">⏸ {abertas.length} parada{abertas.length > 1 ? 's' : ''} aberta{abertas.length > 1 ? 's' : ''}</span>
+            <span className="shrink-0 underline underline-offset-2">Ver</span>
+          </Link>
+        )}
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100" role="tablist" aria-label="Peças">
+          {([['agora', 'Agora', agora.length], ['atrasadas', 'Atrasadas', atrasadas.length], ['feitas', 'Feitas', feitas.length]] as const).map(([k, r, n]) => (
+            <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
+              className={`min-h-12 rounded-xl px-1 text-[15px] font-semibold whitespace-nowrap ${aba === k ? 'border-2 border-marinho bg-white text-marinho' : 'text-slate-700'}`}>
+              {r} <span className={k === 'atrasadas' && n > 0 ? 'text-atraso-forte' : ''}>({n})</span>
+            </button>
           ))}
-          {lista.length > 150 && <p className="text-center text-sm text-slate-500">Mostrando 150 de {lista.length}. Escolha uma célula ou um dia.</p>}
         </div>
+        {(dia || familia) && (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-slate-700">
+            Filtro: {familia && <b>{familia === 'BULLDOZER' ? 'Bulldozer' : familia}</b>}{familia && dia && '·'}{dia && <b>entrada {dataBR(dia)}</b>}
+            <button className="min-h-8 font-semibold text-marinho underline underline-offset-2" onClick={() => { setDia(null); setFamilia(null) }}>limpar</button>
+          </p>
+        )}
+      </div>
+
+      {/* lista (+ painel no computador) */}
+      <div className="pt-2 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-4">
+        <div className="-mx-2 tab:mx-0 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          {lista.length === 0 ? (
+            <Vazio>
+              {d.estados.length === 0 ? 'Nenhuma peça na tripa. O supervisor carrega a planilha em Mais → Carregar planilha.'
+                : aba === 'agora' ? 'Nada para apontar aqui.' : aba === 'atrasadas' ? 'Nenhuma peça atrasada.' : 'Nenhuma peça concluída neste turno.'}
+            </Vazio>
+          ) : (
+            <div className="grid grid-cols-1 gap-1.5 tab:grid-cols-2 tab:gap-2 lg:grid-cols-1">
+              {lista.slice(0, 150).map((e) => (
+                <CartaoPeca key={e.peca.chave} e={e} info={info(e)} paradas={paradasDa(e)} minParada={d.minParada}
+                  celula={!cel ? d.mapaCelulas.get(e.peca.celula_id)?.nome ?? '' : ''} posto={postoDa(d, e).nome}
+                  okEm={aba === 'feitas' ? okNoTurno.get(e.peca.chave) ?? null : null}
+                  selecionado={!!escolhida && escolhida.peca.chave === e.peca.chave}
+                  podeEscrever={a.podeEscrever} salvando={salvando === e.peca.chave}
+                  aoTocar={() => tocarCartao(e)} aoConcluir={() => tocarConcluir(e)} aoParar={() => setParar(e)}
+                  aoEncerrar={encerrar} aoDesfazer={() => setDesfazer(e)} />
+              ))}
+              {lista.length > 150 && <p className="text-center text-sm text-slate-600 tab:col-span-2 lg:col-span-1">Mostrando 150 de {lista.length}. Escolha uma célula ou use os filtros.</p>}
+            </div>
+          )}
+        </div>
+        {largo && (
+          <aside className="cartao hidden min-h-0 overflow-y-auto rounded-2xl p-4 lg:block" aria-label="Detalhe da peça">
+            {escolhida ? detalhe(escolhida, 'painel') : <p className="text-slate-600">Toque numa peça para ver o detalhe.</p>}
+          </aside>
+        )}
+      </div>
+
+      {!largo && naConfirmacao && detalhe(naConfirmacao, 'folha')}
+      {filtros && (
+        <Modal titulo="Filtros" aoFechar={() => setFiltros(false)}>
+          <div className="space-y-5">
+            <GrupoPecas valor={familia} aoMudar={setFamilia} contagem={contaFam} total={[...contaFam.values()].reduce((x, y) => x + y, 0)} />
+            <div>
+              <div className="mb-1.5 text-sm font-semibold tracking-wide text-slate-600 uppercase">Entrada da máquina</div>
+              <div className="flex flex-wrap gap-2">
+                <button className={`${!dia ? 'chip-on' : 'chip-off'}`} onClick={() => setDia(null)}>Todos os dias</button>
+                {[...new Set([d.hoje, amanha, somarDias(amanha, 1), ...(dia ? [dia] : [])])].sort().map((x) => (
+                  <button key={x} className={`${dia === x ? 'chip-on' : 'chip-off'}`} onClick={() => setDia(x)}>
+                    {x === d.hoje ? 'Hoje' : SEM[ds(x)].toLowerCase()} {dataBR(x)}
+                  </button>
+                ))}
+                <label className="flex items-center gap-2 text-[15px] text-slate-700">
+                  Outro:
+                  <input type="date" className="campo w-auto" value={dia ?? ''} onChange={(x) => setDia(x.target.value || null)} />
+                </label>
+              </div>
+            </div>
+            {a.admin && <Link to="/importar?so=tripa" className="btn-sec w-full">Atualizar replan (carregar tripa)</Link>}
+            <button className="btn-pri w-full text-base" onClick={() => setFiltros(false)}>Ver peças</button>
+          </div>
+        </Modal>
       )}
       {modal}
       {informar && (
@@ -210,7 +339,7 @@ export default function Replan() {
         }} />
       )}
       {desfazer && (
-        <DesfazerEntregue e={desfazer} admin={a.admin} aoFechar={() => setDesfazer(null)} aoFeito={async (texto) => {
+        <DesfazerOk e={desfazer} admin={a.admin} aoFechar={() => setDesfazer(null)} aoFeito={async (texto) => {
           setDesfazer(null)
           await d.recarregar(['apontamentos'])
           avisar({ texto, tom: 'ok' })
@@ -219,7 +348,7 @@ export default function Replan() {
       {parar && (
         <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs, enquanto) => {
           const erro = await registrarParada({
-            celula_id: parar.peca.celula_id, posto_id: null, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca, enquanto,
+            celula_id: parar.peca.celula_id, posto_id: postoDa(d, parar).id, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca, enquanto,
           })
           if (erro) return avisar({ texto: erro, tom: 'erro' })
           setParar(null)
@@ -232,182 +361,217 @@ export default function Replan() {
   )
 }
 
-const SEM_CURTO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
-
-function CartaoPeca({ e, nomeCelula, mostrarCelula, hoje, proximo, previsto, atrasos, paradas, podeEscrever, salvando, aoConcluir, aoParar, aoEncerrar, aoDesfazer, minParada, informados, aoInformar }: {
-  aoDesfazer: () => void
-  informados: TempoInformado[]
-  aoInformar: (etapa: TempoPadrao) => void
-  aoParar: () => void
-  aoEncerrar: (id: string) => void
-  paradas: Parada[]
-  minParada: (p: Parada) => number
-  e: EstadoPeca
-  previsto: ReactNode
-  atrasos: ApontamentoRow[]
-  nomeCelula: string
-  mostrarCelula: boolean
-  hoje: string
-  proximo: string
-  podeEscrever: boolean
-  salvando: boolean
-  aoConcluir: () => void
-}) {
-  const prio = prioridadeDa(e, hoje, proximo)
-  const antecipada = !!(e.peca.anterior && e.peca.lineOn && e.peca.anterior > e.peca.lineOn)
-  const adiada = !!(e.peca.anterior && e.peca.lineOn && e.peca.anterior < e.peca.lineOn)
-  const diaSem = e.peca.lineOn ? SEM_CURTO[new Date(`${e.peca.lineOn}T12:00:00Z`).getUTCDay()] : ''
-  const destaque = !!prio || (antecipada && !e.entregueEm)
-  const faixa = antecipada ? `⬆ ANTECIPADA · era ${dataBR(e.peca.anterior)}`
-    : prio === 'atrasada' ? '⚠ ATRASADA'
-    : prio === 'hoje' ? '● REPLAN DE HOJE'
-    : prio === 'proximo' ? `▶ REPLAN DE ${diaSem.toUpperCase()}`
-    : ''
+function Numero({ rotulo, valor, alerta }: { rotulo: string; valor: string; alerta?: boolean }) {
   return (
-    <div className={`cartao overflow-hidden rounded-2xl ${destaque || paradas.length ? 'border-2 border-vermelho shadow-[0_0_0_4px_rgba(198,40,40,0.08)]' : ''}`}>
-      {destaque && (
-        <div className="flex items-center justify-between gap-3 bg-vermelho px-4 py-2.5 text-[15px] font-extrabold text-white">
-          <span>{faixa}</span>
-          <span className="shrink-0">Replan {dataBR(e.peca.lineOn)}</span>
-        </div>
-      )}
-      {paradas.map((p) => (
-        <div key={p.id} className="flex items-center justify-between gap-3 border-b-2 border-vermelho bg-red-50 px-4 py-2 text-[15px] font-bold text-vermelho">
-          <span className="min-w-0">
-            <span className="block break-words">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''}</span>
-            {serieDaParada(p).enquanto && <span className="block text-sm font-semibold text-slate-700">👷 Operador: {serieDaParada(p).enquanto}</span>}
-            <span className="block text-sm font-semibold tabular-nums">há {duracao(minParada(p))}</span>
-          </span>
-          {podeEscrever && (
-            <button className="shrink-0 rounded-xl bg-vermelho px-3 py-2.5 text-sm font-bold text-white active:brightness-90" onClick={() => aoEncerrar(p.id)}>
-              Chegou · encerrar
-            </button>
-          )}
-        </div>
-      ))}
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[28px] leading-tight font-extrabold tracking-tight text-slate-900">{e.peca.serie}</div>
-            <div className="text-[15px] text-slate-500">{e.peca.modelo} · {mostrarCelula ? `${nomeCelula} · ` : ''}{e.peca.peca}</div>
-          </div>
-          {!destaque && (
-            <div className="shrink-0 text-right text-sm text-slate-600">
-              Replan {dataBR(e.peca.lineOn)}
-              {e.entregueEm && <div className="font-semibold text-verde">✓ entregue</div>}
-            </div>
-          )}
-        </div>
-        {adiada && !e.entregueEm && <p className="mt-1 text-sm text-slate-500">⬇ Adiada de {dataBR(e.peca.anterior)}</p>}
-
-        {e.proxima && (
-          <div className="mt-3 inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl bg-marinho px-3.5 py-2.5 text-white">
-            <span className="text-xs font-semibold tracking-wider uppercase opacity-80">Agora</span>
-            <span className="text-lg font-extrabold">{e.proxima.operacao}</span>
-            <span className="text-xs font-semibold tracking-wider uppercase opacity-80">etapa {e.peca.etapas.findIndex((t) => t.etapa === e.proxima!.etapa) + 1} de {e.peca.etapas.length}</span>
-          </div>
-        )}
-        {e.proxima && previsto && <p className="mt-1.5 text-sm">{previsto}</p>}
-
-        <div className="mt-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">Fluxo de processos</div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1.5">
-          {e.peca.etapas.map((t, i) => {
-            const feita = e.feitas.has(t.etapa)
-            const prox = e.proxima?.etapa === t.etapa
-            const cls = `rounded-lg border px-2 py-1 text-xs font-semibold ${feita ? 'border-verde/40 bg-verde/12 text-verde' : prox ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900 shadow-[0_0_0_3px_rgba(255,194,14,0.25)]' : 'border-dashed border-slate-300 text-slate-500'}`
-            return (
-              <span key={t.etapa} className="flex items-center gap-1">
-                {i > 0 && <span className="text-slate-300" aria-hidden>›</span>}
-                {podeEscrever && !feita && t.minutos
-                  ? <button className={`${cls} hover:brightness-95`} title={`Informar o tempo do ${t.operacao}`} onClick={() => aoInformar(t)}>{t.operacao}</button>
-                  : <span className={cls}>{feita ? '✓ ' : ''}{t.operacao}</span>}
-              </span>
-            )
-          })}
-        </div>
-        {informados.length > 0 && (
-          <p className="mt-1.5 text-sm"><TextoComparacao t={informados[informados.length - 1]} /></p>
-        )}
-        {e.proxima && podeEscrever && e.proxima.minutos && (
-          <button className="mt-1.5 text-sm font-medium text-azul underline underline-offset-2" onClick={() => aoInformar(e.proxima!)}>
-            ⏱ Soldando acima do tempo padrão? Informar
-          </button>
-        )}
-        {atrasos.map((x) => (
-          <p key={x.id} className="mt-1.5 text-sm text-vermelho">
-            ⚠ {x.operacao} +{duracao(x.minutos_atraso ?? 0)}{x.motivo_atraso ? ` · ${x.motivo_atraso}` : ' · sem motivo'}{x.obs_atraso ? ` (${x.obs_atraso})` : ''}
-          </p>
-        ))}
-        {e.proxima && podeEscrever && (
-          <button className="btn-ok mt-3 w-full text-base" disabled={salvando} onClick={aoConcluir}>
-            {salvando ? 'Salvando…' : `✓ Concluir ${e.proxima.operacao}`}
-          </button>
-        )}
-        {e.entregueEm && podeEscrever && (
-          <button className="btn mt-3 w-full border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" onClick={aoDesfazer}>
-            ↩ Desfazer entregue
-          </button>
-        )}
-        {!e.entregueEm && e.feitas.size > 0 && podeEscrever && (
-          <button className="mt-2 block w-full text-center text-sm text-slate-500 underline underline-offset-2" onClick={aoDesfazer}>
-            ↩ Apontou errado? Desfazer o último ok
-          </button>
-        )}
-        {!e.entregueEm && podeEscrever && paradas.length === 0 && (
-          <button className="btn mt-2 w-full border border-vermelho/40 bg-white text-vermelho hover:bg-red-50" onClick={aoParar}>
-            ⏸ Registrar parada
-          </button>
-        )}
-      </div>
+    <div className={`min-w-0 rounded-xl px-1 py-0.5 text-center ${alerta ? 'bg-atraso-forte text-white' : 'bg-slate-100 text-slate-900'}`}>
+      <div className="text-[22px] leading-[26px] font-extrabold tabular-nums">{valor}</div>
+      <div className={`text-sm leading-4 whitespace-nowrap ${alerta ? 'text-white' : 'text-slate-700'}`}>{rotulo}</div>
     </div>
   )
 }
 
-/** Desapontar: apaga o ok da última etapa e a peça volta para "Faltam". */
-function DesfazerEntregue({ e, admin, aoFechar, aoFeito }: {
+/** Etiqueta amarela do replan: "↻ REPLAN QUA 02/12" (+ antecipada). */
+function EtiquetaReplan({ e }: { e: EstadoPeca }) {
+  const antecipada = !!(e.peca.anterior && e.peca.lineOn && e.peca.anterior > e.peca.lineOn)
+  return (
+    <span className="inline-flex items-center rounded-md bg-komatsu px-1.5 text-sm leading-5 font-bold whitespace-nowrap text-slate-900">
+      ↻ REPLAN {SEM[ds(e.peca.lineOn!)]} {dataBR(e.peca.lineOn)}{antecipada ? ` · ⬆ ERA ${dataBR(e.peca.anterior)}` : ''}
+    </span>
+  )
+}
+
+function Entrada({ e, i }: { e: EstadoPeca; i: Info }) {
+  return (
+    <span className={`font-bold whitespace-nowrap ${i.linhaPassou || i.atrasada ? 'text-atraso-forte' : 'text-slate-900'}`}>
+      Entrada da máquina: {e.peca.lineOn ? dataBR(e.peca.lineOn) : '—'}
+    </span>
+  )
+}
+
+function CartaoPeca({ e, info: i, paradas, minParada, celula, posto, okEm, selecionado, podeEscrever, salvando, aoTocar, aoConcluir, aoParar, aoEncerrar, aoDesfazer }: {
   e: EstadoPeca
-  admin: boolean
+  info: Info
+  paradas: Parada[]
+  minParada: (p: Parada) => number
+  celula: string
+  posto: string
+  okEm: string | null
+  selecionado: boolean
+  podeEscrever: boolean
+  salvando: boolean
+  aoTocar: () => void
+  aoConcluir: () => void
+  aoParar: () => void
+  aoEncerrar: (id: string) => void
+  aoDesfazer: () => void
+}) {
+  const idx = e.proxima ? e.peca.etapas.findIndex((t) => t.etapa === e.proxima!.etapa) + 1 : 0
+  const parada = paradas.length > 0
+  const para = (f: () => void) => (x: React.MouseEvent) => { x.stopPropagation(); f() }
+  return (
+    <article onClick={aoTocar} aria-label={`${e.peca.serie} ${e.proxima?.operacao ?? 'entregue'}`}
+      className={`min-w-0 cursor-pointer rounded-2xl border-2 px-2 py-1.5 tab:px-2.5 tab:py-2 ${i.atrasada ? 'border-atraso bg-[#FEF3F2]' : parada ? 'border-atraso bg-white' : 'border-slate-200 bg-white'} ${selecionado ? 'outline-3 outline-offset-1 outline-marinho' : ''}`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-[22px] leading-7 font-extrabold tracking-tight text-slate-900">{e.peca.serie}</span>
+        {i.atrasada
+          ? <span className="shrink-0 rounded-md bg-atraso-forte px-1.5 text-sm leading-6 font-bold text-white">ATRASADA {i.rotuloAtraso}</span>
+          : e.entregueEm ? <span className="shrink-0 text-[15px] font-semibold text-slate-800">✓ Entregue {hora(e.entregueEm)}</span>
+          : i.etapa ? <span className="shrink-0 text-[15px] font-bold text-marinho">Previsto {hora(i.etapa.previsto)}</span> : null}
+      </div>
+      <div className="text-sm leading-[18px] text-slate-600">{e.peca.modelo} · {celula ? `${celula} · ` : ''}{e.peca.peca}</div>
+      <div className="flex flex-wrap items-center gap-x-1.5 text-sm leading-5">
+        <Entrada e={e} i={i} />
+        {i.replan && <EtiquetaReplan e={e} />}
+      </div>
+      {paradas.map((p) => (
+        <div key={p.id} className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-[#FEF3F2] px-2.5 py-1 text-sm font-bold text-atraso-forte">
+          <span className="min-w-0 break-words">⏸ {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''} · {duracao(minParada(p))}</span>
+          {podeEscrever && <button className="min-h-12 shrink-0 rounded-xl bg-atraso-forte px-3 text-[15px] text-white" onClick={para(() => aoEncerrar(p.id))}>Encerrar</button>}
+        </div>
+      ))}
+      <div className="mt-1 flex items-center gap-2 tab:flex-col tab:items-stretch lg:flex-row lg:items-center">
+        <div className="min-w-0 flex-1">
+          {e.proxima ? (
+            <>
+              <div className="text-[17px] leading-[22px] font-extrabold text-marinho">{e.proxima.operacao}</div>
+              <div className="text-sm leading-[18px] text-slate-700">etapa {idx} de {e.peca.etapas.length}{posto ? ` · ${posto}` : ''}</div>
+            </>
+          ) : (
+            <div className="text-[15px] font-bold text-slate-800">Todas as etapas feitas</div>
+          )}
+          {okEm && e.proxima && <div className="text-sm text-slate-700">último ok {hora(okEm)}</div>}
+        </div>
+        {podeEscrever && (
+          <div className="flex shrink-0 gap-2">
+            {e.proxima && !parada && (
+              <button className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border-2 border-atraso/50 bg-white text-xl text-atraso-forte" aria-label={`Registrar parada ${e.peca.serie}`} onClick={para(aoParar)}><svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor" aria-hidden><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg></button>
+            )}
+            {e.proxima ? (
+              <button className="min-h-12 rounded-xl bg-concluir px-3 text-base font-bold text-white active:brightness-90 disabled:opacity-60 tab:flex-1" disabled={salvando} onClick={para(aoConcluir)}>
+                {salvando ? 'Salvando…' : '✓ Concluir'}
+              </button>
+            ) : (
+              <button className="btn-sec min-h-12 text-base tab:flex-1" onClick={para(aoDesfazer)}>↩ Desfazer</button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  )
+}
+
+/** Confirmação (celular: por baixo da tela) ou painel de detalhe (computador). */
+function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCelula, posto, aoConfirmar, aoFechar, aoParar, aoEncerrar, aoInformar, aoDesfazer }: {
+  e: EstadoPeca
+  info: Info
+  modo: 'folha' | 'painel'
+  paradas: Parada[]
+  podeEscrever: boolean
+  salvando: boolean
+  nomeCelula: string
+  posto: string
+  aoConfirmar: (m?: MotivoEscolhido) => void
   aoFechar: () => void
-  aoFeito: (texto: string) => void
+  aoParar: () => void
+  aoEncerrar: (id: string) => void
+  aoInformar: () => void
+  aoDesfazer: () => void
 }) {
   const d = useDados()
-  const [erro, setErro] = useState<string | null>(null)
-  const [salvando, setSalvando] = useState(false)
-  // último ok dado nesta peça (a última etapa, quando entregue)
-  const ap = d.apontamentos.filter((x) => x.tipo === 'concluida' && x.serie === e.peca.serie && x.celula_id === e.peca.celula_id &&
-    x.peca === e.peca.peca).sort((a, b) => a.em.localeCompare(b.em) || a.etapa - b.etapa).at(-1)
-  const ultima = e.peca.etapas.find((t) => t.etapa === ap?.etapa) ?? { operacao: ap?.operacao ?? '—' }
-  const entregue = !!e.entregueEm
+  const [motivo, setMotivo] = useState<string | null>(null)
+  const [obs, setObs] = useState('')
+  const idx = e.proxima ? e.peca.etapas.findIndex((t) => t.etapa === e.proxima!.etapa) + 1 : e.peca.etapas.length
+  const ultima = !!e.proxima && idx === e.peca.etapas.length
+  const precisaMotivo = !!i.etapa?.passou
+  const informados = (d.temposInformados ?? []).filter((t) => t.serie === e.peca.serie && t.celula_id === e.peca.celula_id && t.peca === e.peca.peca)
+  const titulo = `${e.peca.serie} · ${e.proxima?.operacao ?? 'entregue'}`
 
-  async function confirmar() {
-    if (!ap) return
-    setSalvando(true)
-    setErro(null)
-    const { data, error } = await sb.from('cal_apontamentos').delete().eq('id', ap.id).select('id')
-    setSalvando(false)
-    if (error) return setErro(erroTexto(error))
-    if (!data?.length)
-      return setErro('Não foi possível desfazer: só o administrador, ou quem deu o ok (até 12 h depois), pode desapontar.')
-    aoFeito(`${e.peca.serie} · ${ultima.operacao} desapontado${entregue ? ': a peça voltou para "Faltam"' : ''}`)
-  }
+  const corpo: ReactNode = (
+    <div className="space-y-3">
+      <p className="text-[15px] text-slate-700">
+        {e.peca.modelo} · {nomeCelula} · {e.peca.peca}<br />
+        <Entrada e={e} i={i} /> · etapa {idx} de {e.peca.etapas.length}{posto ? ` · ${posto}` : ''}
+        {ultima && <b className="text-slate-900"> · última etapa = peça entregue</b>}
+      </p>
+      {(i.replan || i.atrasada) && (
+        <div className="flex flex-wrap gap-2">
+          {i.replan && <EtiquetaReplan e={e} />}
+          {i.atrasada && <span className="rounded-md bg-atraso-forte px-1.5 text-sm leading-6 font-bold text-white">ATRASADA {i.rotuloAtraso}</span>}
+        </div>
+      )}
+      {paradas.map((p) => (
+        <div key={p.id} className="flex items-center justify-between gap-2 rounded-xl bg-[#FEF3F2] px-3 py-2 text-[15px] font-bold text-atraso-forte">
+          <span className="min-w-0">⏸ PARADA · {p.motivo}{serieDaParada(p).texto ? `: ${serieDaParada(p).texto}` : ''} · {duracao(d.minParada(p))}
+            {serieDaParada(p).enquanto && <span className="block text-sm font-semibold text-slate-700">Operador: {serieDaParada(p).enquanto}</span>}
+          </span>
+          {podeEscrever && <button className="min-h-12 shrink-0 rounded-xl bg-atraso-forte px-3 text-white" onClick={() => aoEncerrar(p.id)}>Encerrar</button>}
+        </div>
+      ))}
 
-  return (
-    <Modal titulo={entregue ? 'Desfazer entregue' : 'Desfazer o último ok'} aoFechar={aoFechar}>
-      <p className="text-[15px] text-slate-600">{e.peca.serie} · {e.peca.modelo} · {e.peca.peca}</p>
-      {ap ? (
-        <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2.5 text-[15px]">
-          O ok do <b>{ultima.operacao}</b>{ap.em ? <> (dado {dataHora(ap.em)})</> : null} será apagado
-          {entregue ? <>. A peça volta para <b>Faltam</b> e as outras etapas continuam feitas.</> : <> e a peça volta para essa etapa.</>}
-        </p>
-      ) : <p className="mt-3 text-sm text-ambar">Não achei nenhum ok nesta peça.</p>}
-      {!admin && <p className="mt-2 text-sm text-slate-500">Líder só desfaz o ok que ele mesmo deu, até 12 h depois.</p>}
-      {erro && <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-vermelho">{erro}</p>}
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button className="btn-sec" onClick={aoFechar}>Cancelar</button>
-        <button className="btn bg-vermelho text-white" disabled={!ap || salvando} onClick={confirmar}>
-          {salvando ? 'Desfazendo…' : 'Desfazer'}
-        </button>
+      <div>
+        <div className="mb-1 text-sm font-semibold tracking-wide text-slate-600 uppercase">Fluxo da peça</div>
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1.5">
+          {e.peca.etapas.map((t, n) => {
+            const feita = e.feitas.has(t.etapa)
+            const atual = e.proxima?.etapa === t.etapa
+            return (
+              <span key={t.etapa} className="flex items-center gap-1">
+                {n > 0 && <span className="text-slate-400" aria-hidden>›</span>}
+                <span className={`rounded-lg border px-2 py-1 text-sm font-bold ${feita ? 'border-concluir/40 bg-concluir/12 text-[#146c34]' : atual ? 'border-marinho bg-marinho text-white' : 'border-slate-300 bg-white text-slate-600'}`}>
+                  {feita ? '✓ ' : ''}{t.operacao}
+                </span>
+              </span>
+            )
+          })}
+        </div>
+        {informados.length > 0 && <p className="mt-1.5 text-sm"><TextoComparacao t={informados[informados.length - 1]} /></p>}
       </div>
-    </Modal>
+
+      {e.proxima && i.etapa && (
+        <p className={`rounded-xl px-3 py-2 text-[15px] ${precisaMotivo ? 'bg-[#FEF3F2] font-semibold text-atraso-forte' : 'bg-slate-100 text-slate-800'}`}>
+          {precisaMotivo
+            ? <>Passou do previsto ({hora(i.etapa.previsto)}): {duracao(i.etapa.reais)} de turno, padrão {duracao(i.etapa.padrao)} (+{duracao(i.etapa.atraso)})</>
+            : <>Previsto {hora(i.etapa.previsto)} · padrão {duracao(i.etapa.padrao)}</>}
+        </p>
+      )}
+
+      {e.proxima && podeEscrever && precisaMotivo && (
+        <div>
+          <div className="mb-1.5 text-[15px] font-bold text-slate-900">Por que atrasou? <span className="font-normal text-slate-700">(obrigatório)</span></div>
+          <div className="grid grid-cols-2 gap-2">
+            {MOTIVOS.map((m) => (
+              <button key={m} className={`${motivo === m ? 'chip-on' : 'chip-off'} justify-center px-2 text-center leading-tight ${m === 'Falta de material' ? 'col-span-2' : ''}`} onClick={() => setMotivo(m)}>{m}</button>
+            ))}
+          </div>
+          <input className="campo mt-2" value={obs} onChange={(x) => setObs(x.target.value)} maxLength={300} aria-label="Observação do atraso"
+            placeholder={motivo === 'Falta de material' ? 'Qual material? (opcional)' : 'Observação (opcional)'} />
+        </div>
+      )}
+
+      {e.proxima && podeEscrever && (
+        <button className="min-h-14 w-full rounded-xl bg-concluir text-lg font-bold text-white active:brightness-90 disabled:opacity-50"
+          disabled={salvando || (precisaMotivo && !motivo)} onClick={() => aoConfirmar(precisaMotivo && motivo ? { motivo, obs: obs.trim() } : undefined)}>
+          {salvando ? 'Salvando…' : '✓ Confirmar conclusão'}
+        </button>
+      )}
+      {e.entregueEm && <p className="rounded-xl bg-slate-100 px-3 py-2 text-[15px] font-semibold text-slate-800">✓ Peça entregue</p>}
+
+      {podeEscrever && (
+        <div className="grid grid-cols-2 gap-2">
+          {e.proxima && paradas.length === 0 && <button className="btn min-h-12 border-2 border-atraso/50 bg-white text-atraso-forte" onClick={aoParar}>⏸ Registrar parada no posto</button>}
+          {e.proxima?.minutos ? <button className="btn-sec min-h-12" onClick={aoInformar}>⏱ Acima do tempo padrão?</button> : null}
+          {e.feitas.size > 0 && <button className="btn-sec min-h-12" onClick={aoDesfazer}>↩ Desfazer último ok</button>}
+        </div>
+      )}
+      {modo === 'folha' && <button className="btn-sec min-h-12 w-full text-base" onClick={aoFechar}>Cancelar</button>}
+    </div>
+  )
+
+  if (modo === 'folha') return <Modal titulo={titulo} aoFechar={aoFechar}>{corpo}</Modal>
+  return (
+    <div>
+      <h2 className="mb-2 text-xl font-extrabold text-marinho">{titulo}</h2>
+      {corpo}
+    </div>
   )
 }
