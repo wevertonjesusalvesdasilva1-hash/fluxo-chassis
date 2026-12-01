@@ -205,20 +205,20 @@ export default function Replan() {
   )
 
   return (
-    <div className="-mt-5 lg:mt-0 lg:flex lg:h-[calc(100dvh-3.25rem)] lg:flex-col">
+    <div className="-mt-5 lg:mt-0 lg:flex lg:h-[calc(100dvh-7.35rem)] lg:flex-col">
       {/* topo fixo */}
-      <div className="sticky top-0 z-20 -mx-4 space-y-[3px] border-b border-slate-200 bg-white px-4 pt-1 pb-1 shadow-[0_2px_8px_rgba(15,23,42,0.05)] lg:static lg:mx-0 lg:rounded-2xl lg:border lg:px-4">
+      <div className="sticky top-0 z-20 -mx-4 space-y-[3px] bg-marinho px-4 pt-1 pb-1.5 text-white shadow-[0_2px_8px_rgba(15,23,42,0.18)] lg:static lg:mx-0 lg:rounded-2xl lg:px-4 lg:pb-2">
         <div className="tab:flex tab:items-center tab:justify-between tab:gap-4">
           <div className="flex min-w-0 items-center gap-2 tab:flex-1">
-            <div className="relative min-h-12 min-w-0 flex-1 rounded-xl focus-within:outline-2 focus-within:outline-marinho">
+            <div className="relative min-h-12 min-w-0 flex-1 rounded-xl focus-within:outline-2 focus-within:outline-white">
               <div aria-hidden className="pointer-events-none">
-                <div className="flex items-center gap-2 text-sm leading-4 text-slate-700">
+                <div className="flex items-center gap-2 text-sm leading-4 text-white/90">
                   <span className="min-w-0">{cel ? equipe ?? 'Sem equipe' : 'Todas as células'} · Turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} · <b className="tabular-nums">{hora(d.agora)}</b></span>
-                  <img src="/assets/komatsu.webp" alt="" className="h-3 w-auto shrink-0 lg:hidden" />
+                  <img src="/assets/komatsu.webp" alt="" className="h-3 w-auto shrink-0 brightness-0 invert lg:hidden" />
                 </div>
-                <div className="flex items-center gap-1.5 text-[22px] leading-8 font-extrabold text-slate-900 uppercase">
+                <div className="flex items-center gap-1.5 text-[22px] leading-8 font-extrabold text-white uppercase">
                   <span className="min-w-0 break-words">{celAtual?.nome ?? 'Todas as células'}</span>
-                  <span className="text-base text-marinho">▾</span>
+                  <span className="text-base text-komatsu">▾</span>
                 </div>
               </div>
               <select value={cel ?? '*'} onChange={(x) => escolherCel(x.target.value === '*' ? null : x.target.value)} aria-label="Célula"
@@ -231,10 +231,10 @@ export default function Replan() {
                 ))}
               </select>
             </div>
-            <button className="relative grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-slate-300 bg-white text-marinho" onClick={() => setFiltros(true)}
+            <button className="relative grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-white/40 bg-white/10 text-white" onClick={() => setFiltros(true)}
               aria-label={`Filtros${nFiltros ? ` (${nFiltros} ativo${nFiltros > 1 ? 's' : ''})` : ''}`}>
               <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M4 6h16M7 12h10M10 18h4" /></svg>
-              {nFiltros > 0 && <span className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-marinho px-1 text-xs font-bold text-white">{nFiltros}</span>}
+              {nFiltros > 0 && <span className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-komatsu px-1 text-xs font-bold text-slate-900">{nFiltros}</span>}
             </button>
           </div>
           <div className="mt-[3px] grid grid-cols-[1.3fr_1fr_1fr] gap-1.5 tab:mt-0 tab:w-[360px] tab:shrink-0">
@@ -259,18 +259,18 @@ export default function Replan() {
             <span className="shrink-0 underline underline-offset-2">Ver</span>
           </Link>
         )}
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100" role="tablist" aria-label="Peças">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/12" role="tablist" aria-label="Peças">
           {([['agora', 'Agora', agora.length], ['atrasadas', 'Atrasadas', atrasadas.length], ['feitas', 'Feitas', feitas.length]] as const).map(([k, r, n]) => (
             <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
-              className={`min-h-12 rounded-xl px-1 text-[15px] font-semibold whitespace-nowrap ${aba === k ? 'border-2 border-marinho bg-white text-marinho' : 'text-slate-700'}`}>
-              {r} <span className={k === 'atrasadas' && n > 0 ? 'text-atraso-forte' : ''}>({n})</span>
+              className={`min-h-12 rounded-xl px-1 text-[15px] font-semibold whitespace-nowrap ${aba === k ? 'bg-white text-marinho' : 'text-white'}`}>
+              {r} <span className={k === 'atrasadas' && n > 0 ? (aba === k ? 'text-atraso-forte' : 'rounded bg-atraso-forte px-1') : ''}>({n})</span>
             </button>
           ))}
         </div>
         {(dia || familia) && (
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-slate-700">
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-white">
             Filtro: {familia && <b>{familia === 'BULLDOZER' ? 'Bulldozer' : familia}</b>}{familia && dia && '·'}{dia && <b>entrada {dataBR(dia)}</b>}
-            <button className="min-h-8 font-semibold text-marinho underline underline-offset-2" onClick={() => { setDia(null); setFamilia(null) }}>limpar</button>
+            <button className="min-h-8 font-semibold text-komatsu underline underline-offset-2" onClick={() => { setDia(null); setFamilia(null) }}>limpar</button>
           </p>
         )}
       </div>
@@ -363,9 +363,9 @@ export default function Replan() {
 
 function Numero({ rotulo, valor, alerta }: { rotulo: string; valor: string; alerta?: boolean }) {
   return (
-    <div className={`min-w-0 rounded-xl px-1 py-0.5 text-center ${alerta ? 'bg-atraso-forte text-white' : 'bg-slate-100 text-slate-900'}`}>
+    <div className={`min-w-0 rounded-xl px-1 py-0.5 text-center text-white ${alerta ? 'bg-atraso-forte' : 'bg-white/12'}`}>
       <div className="text-[22px] leading-[26px] font-extrabold tabular-nums">{valor}</div>
-      <div className={`text-sm leading-4 whitespace-nowrap ${alerta ? 'text-white' : 'text-slate-700'}`}>{rotulo}</div>
+      <div className="text-sm leading-4 whitespace-nowrap text-white/90">{rotulo}</div>
     </div>
   )
 }

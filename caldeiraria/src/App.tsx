@@ -66,33 +66,27 @@ function Layout({ children }: { children: ReactNode }) {
   const status = (
     <span className="flex items-center gap-1.5 text-sm text-slate-500" title={d.aoVivo ? 'Atualizando em tempo real' : 'Atualiza a cada 30 s'}>
       <span className={`h-2 w-2 rounded-full ${d.aoVivo ? 'bg-verde' : 'bg-ambar'}`} />
-      <span className="hidden sm:inline lg:inline">{d.aoVivo ? 'Ao vivo' : 'Atualiza a cada 30 s'}</span>
+      <span className="hidden sm:inline">{d.aoVivo ? 'Ao vivo' : 'Atualiza a cada 30 s'}</span>
     </span>
   )
   return (
-    <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+4.25rem)] lg:pb-8 lg:pl-60">
-      {/* celular e tablet: topo com a marca (a tela do turno tem o próprio topo fixo) */}
-      <header className={`sticky top-0 z-30 border-b border-slate-200 bg-white lg:hidden ${telaTurno ? 'hidden' : ''}`}>
-        <div className="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2">
+    <div className="min-h-dvh pb-[calc(env(safe-area-inset-bottom)+4.25rem)] lg:pb-8">
+      {/* topo com a marca; no celular/tablet a tela do turno usa o próprio topo azul */}
+      <header className={`sticky top-0 z-30 border-b border-slate-200 bg-white ${telaTurno ? 'hidden lg:block' : ''}`}>
+        <div className="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2 lg:max-w-6xl">
           {logo}
+          <nav className="ml-6 hidden items-center gap-1 lg:flex" aria-label="Principal">
+            {[...links.slice(0, 4), { to: '/geral', rotulo: 'Geral', icone: IC.painel }, links[4]].map((l) => (
+              <NavLink key={l.to} to={l.to}
+                className={({ isActive }) => `rounded-lg px-3 py-2 text-[15px] font-medium ${isActive ? 'bg-marinho text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                {l.rotulo}
+                {badge(qtd[l.to] ?? 0, 'ml-1.5 rounded-full bg-vermelho px-1.5 text-xs font-bold text-white')}
+              </NavLink>
+            ))}
+          </nav>
           <span className="ml-auto">{status}</span>
         </div>
       </header>
-      {/* computador: menu na lateral esquerda */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col gap-4 border-r border-slate-200 bg-white px-3 py-4 lg:flex">
-        <div className="px-1">{logo}</div>
-        <nav className="flex flex-col gap-1" aria-label="Principal">
-          {[...links.slice(0, 4), { to: '/geral', rotulo: 'Geral', icone: IC.painel }, links[4]].map((l) => (
-            <NavLink key={l.to} to={l.to}
-              className={({ isActive }) => `flex min-h-12 items-center gap-3 rounded-xl px-3 text-[16px] font-semibold ${isActive ? 'bg-marinho text-white' : 'text-slate-700 hover:bg-slate-100'}`}>
-              <Icone d={l.icone} />
-              <span className="flex-1">{l.rotulo}</span>
-              {badge(qtd[l.to] ?? 0, 'rounded-full bg-vermelho px-1.5 text-xs font-bold text-white')}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto px-2">{status}</div>
-      </aside>
       {d.erro && (
         <div className="mx-auto mt-3 max-w-5xl px-4 lg:max-w-6xl">
           <p className="rounded-xl border border-vermelho/30 bg-red-50 px-4 py-3 text-sm text-vermelho">
