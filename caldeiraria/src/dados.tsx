@@ -58,6 +58,10 @@ export interface Dados {
   presencas: (Presenca & { id: string })[]
   /** "Soldando acima do tempo padrão": tempos informados pelo contra-mestre (migração 5). null = tabela ainda não existe */
   temposInformados: TempoInformado[] | null
+  /** Metas do painel de paradas por processo ('*' = todos). null = migração 6 não rodada */
+  metasParadas: MetaParada[] | null
+  /** Principais ações contra paradas. null = migração 6 não rodada */
+  acoesParadas: AcaoParada[] | null
   estados: EstadoPeca[]
   agora: Date
   hoje: string
@@ -72,7 +76,24 @@ export interface Dados {
   minParada: (p: Parada) => number
 }
 
-export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados'
+export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados' | 'painel'
+
+export interface MetaParada {
+  processo: string
+  parada_h_mes: number | null
+  disponibilidade: number | null
+  medio_h: number | null
+}
+export interface AcaoParada {
+  id: string
+  motivo: string
+  acao: string
+  responsavel: string | null
+  prazo: string | null
+  status: 'andamento' | 'concluida'
+  processo: string | null
+  created_at: string
+}
 
 export interface TempoInformado {
   id: string
@@ -152,6 +173,8 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     paradas: [] as ParadaRow[],
     presencas: [] as (Presenca & { id: string })[],
     temposInformados: [] as TempoInformado[] | null,
+    metasParadas: null as MetaParada[] | null,
+    acoesParadas: null as AcaoParada[] | null,
   }))
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
@@ -232,6 +255,19 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
           ...x, minutos: Number(x.minutos), minutos_padrao: x.minutos_padrao == null ? null : Number(x.minutos_padrao),
         })) as TempoInformado[]
       })())
+    if (tem('painel'))
+      tarefas.push((async () => {
+        // sem a migração 6 as tabelas não existem: segue com as metas iniciais e sem ações
+        const [m, ac] = await Promise.all([
+          sb.from('cal_metas_paradas').select('processo,parada_h_mes,disponibilidade,medio_h'),
+          sb.from('cal_acoes_paradas').select('id,motivo,acao,responsavel,prazo,status,processo,created_at').order('created_at'),
+        ])
+        novo.metasParadas = m.error ? null : (m.data ?? []).map((x) => ({
+          processo: x.processo, parada_h_mes: x.parada_h_mes == null ? null : Number(x.parada_h_mes),
+          disponibilidade: x.disponibilidade == null ? null : Number(x.disponibilidade), medio_h: x.medio_h == null ? null : Number(x.medio_h),
+        }))
+        novo.acoesParadas = ac.error ? null : (ac.data ?? []) as AcaoParada[]
+      })())
     if (tem('presencas'))
       tarefas.push((async () => {
         novo.presencas = await todas<Presenca & { id: string }>((x, y) =>
@@ -255,7 +291,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
 
   // carga inicial
   useEffect(() => {
-    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados'])
+    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel'])
   }, [carregar])
 
   // tempo real: qualquer mudança recarrega a tabela (com uma pequena espera para juntar rajadas)
@@ -274,7 +310,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     const mapa: Record<string, Tabela> = {
       cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas', cal_tempos_informados: 'informados',
       cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
-      cal_dias_extras: 'config',
+      cal_dias_extras: 'config', cal_metas_paradas: 'painel', cal_acoes_paradas: 'painel',
     }
     let canal = sb.channel('caldeiraria')
     for (const tabela of Object.keys(mapa))
@@ -324,7 +360,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     hoje,
     turnoAtual: turnoDe(agora, st.cfg),
     aoVivo,
-    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados']),
+    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel']),
     idxAp,
     mapaCelulas,
     mapaPostos,

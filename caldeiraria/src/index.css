@@ -131,3 +131,14 @@ body {
     @apply border-b border-slate-100 px-3 py-2 align-middle;
   }
 }
+
+/* Painel de paradas em modo TV: sem menus, tela inteira para o painel */
+body.modo-tv header,
+body.modo-tv nav[aria-label='Menu'],
+body.modo-tv nav[aria-label='Principal'] {
+  display: none !important;
+}
+body.modo-tv main {
+  max-width: none;
+  padding-top: 0.75rem;
+}

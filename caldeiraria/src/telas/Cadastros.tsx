@@ -6,8 +6,9 @@ import { type CelulaRow, type ColaboradorRow, type EquipeRow, type PostoRow, use
 import { abasDeCadastro, baixarXlsx } from '../exportar'
 import { erroTexto, sb } from '../supabase'
 import FimDeSemana from './FimDeSemana'
+import MetasParadas from './MetasParadas'
 
-type Aba = 'colaboradores' | 'postos' | 'celulas' | 'fds' | 'historico'
+type Aba = 'colaboradores' | 'postos' | 'celulas' | 'fds' | 'metas' | 'historico'
 const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase()
 
 export default function Cadastros() {
@@ -41,7 +42,7 @@ export default function Cadastros() {
         <button className="btn-sec" onClick={exportar} disabled={exportando}>{exportando ? 'Gerando…' : 'Exportar para Excel'}</button>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist">
-        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['fds', 'Fim de semana'], ['historico', 'Histórico']] as const).map(([k, r]) => (
+        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['fds', 'Fim de semana'], ['metas', 'Metas de parada'], ['historico', 'Histórico']] as const).map(([k, r]) => (
           <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
             className={`min-h-12 shrink-0 border-b-2 px-4 text-[15px] font-medium ${aba === k ? 'border-marinho text-marinho' : 'border-transparent text-slate-500'}`}>
             {r}
@@ -52,6 +53,7 @@ export default function Cadastros() {
       {aba === 'postos' && <Postos avisar={avisar} />}
       {aba === 'celulas' && <CelulasEquipes avisar={avisar} />}
       {aba === 'fds' && <FimDeSemana avisar={avisar} />}
+      {aba === 'metas' && <MetasParadas avisar={avisar} />}
       {aba === 'historico' && <Historico />}
       {aviso}
     </div>

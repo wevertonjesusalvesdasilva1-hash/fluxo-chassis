@@ -190,7 +190,7 @@ function CartaoParada({ p, minha, podeEscrever, aoEncerrar }: { p: ParadaRow; mi
 }
 
 /** Registrar parada em tela cheia: grupo/célula, série, posto, motivo, o que falta, operador e rodapé fixo. */
-function NovaParada({ celulaId, setCelulaId, minhas, todas, postoInicial, aoFechar, aoSalvar }: {
+export function NovaParada({ celulaId, setCelulaId, minhas, todas, postoInicial, aoFechar, aoSalvar }: {
   celulaId: string
   setCelulaId: (id: string) => void
   minhas: { id: string; nome: string }[]

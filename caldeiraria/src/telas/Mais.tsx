@@ -7,7 +7,6 @@ export default function Mais() {
   const a = useAcesso()
   const itens: { to: string; icone: string; titulo: string; texto: string; admin?: boolean }[] = [
     { to: '/geral', icone: '📋', titulo: 'Geral', texto: 'Todos os componentes: processo atual, entregues e o que falta' },
-    { to: '/grafico-paradas', icone: '📉', titulo: 'Pareto das paradas', texto: 'Motivos do maior para o menor, por processo, com o extrato' },
     { to: '/atrasos', icone: '⏱', titulo: 'Atrasos', texto: 'Por série e por motivo, com falta de material por célula' },
     { to: '/painel', icone: '📊', titulo: 'Painel', texto: 'Performance e atendimento por equipe e célula' },
     { to: '/tripa', icone: '🗂️', titulo: 'Tripa', texto: 'Todas as séries e a situação de cada peça' },

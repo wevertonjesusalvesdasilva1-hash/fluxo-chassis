@@ -4,7 +4,6 @@ import { proximoDiaUtil } from './calculo'
 import { useDados } from './dados'
 import { useAcesso } from './sessao'
 import Apontar from './telas/Apontar'
-import Paradas from './telas/Paradas'
 import Presenca from './telas/Presenca'
 import Mais from './telas/Mais'
 import Replan from './telas/Replan'
@@ -17,7 +16,7 @@ const Cadastros = lazy(() => import('./telas/Cadastros'))
 const Atrasos = lazy(() => import('./telas/Atrasos'))
 const Competicao = lazy(() => import('./telas/Competicao'))
 const Geral = lazy(() => import('./telas/Geral'))
-const GraficoParadas = lazy(() => import('./telas/GraficoParadas'))
+const PainelParadas = lazy(() => import('./telas/PainelParadas'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -136,8 +135,8 @@ export default function App() {
         <Route path="/geral" element={<Geral />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
-        <Route path="/paradas" element={<Paradas />} />
-        <Route path="/grafico-paradas" element={<GraficoParadas />} />
+        <Route path="/paradas" element={<PainelParadas />} />
+        <Route path="/grafico-paradas" element={<Navigate to="/paradas" replace />} />
         <Route path="/presenca" element={<Presenca />} />
         <Route path="/painel" element={<Painel />} />
         <Route path="/tripa" element={<Tripa />} />
