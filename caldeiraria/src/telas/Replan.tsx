@@ -229,16 +229,16 @@ export default function Replan() {
           </div>
           <div className="mt-1 flex items-center gap-2">
             <button onClick={() => setFiltros(true)} aria-label={`Célula: ${celAtual?.nome ?? 'Todas as células'}${familia ? ` · ${nomeFam(familia)}` : ''}. Tocar para trocar`}
-              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-white/35 bg-white/14 py-1 pr-1 pl-3 shadow-[0_1px_3px_rgba(0,0,0,0.18)] active:bg-white/20">
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-[#E0A800] bg-komatsu py-1 pr-1 pl-3 text-slate-900 shadow-[0_1px_3px_rgba(0,0,0,0.18)] active:brightness-95">
               <span className="min-w-0 flex-1 truncate text-left text-[17px] leading-6 font-extrabold">
-                {celAtual?.nome ?? 'Todas as células'}{familia && <span className="font-semibold text-white/80"> · {nomeFam(familia)}</span>}
+                {celAtual?.nome ?? 'Todas as células'}{familia && <span className="font-semibold text-slate-700"> · {nomeFam(familia)}</span>}
               </span>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white text-sm text-marinho" aria-hidden>▼</span>
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-marinho text-sm text-white" aria-hidden>▼</span>
             </button>
             <div className="flex shrink-0 items-center rounded-xl bg-white/12">
               <button className={`grid h-11 w-9 place-items-center text-xl font-bold ${dia ? '' : 'pointer-events-none opacity-30'}`} aria-label="Dia anterior"
                 disabled={!dia} onClick={() => dia && setDia(diaAnterior(dia))}>‹</button>
-              <span className={`rounded-lg px-2 text-[14px] leading-7 font-extrabold whitespace-nowrap ${dia ? 'bg-komatsu text-slate-900' : 'bg-white text-marinho'}`}
+              <span className={`rounded-lg px-2 text-[14px] leading-7 font-extrabold whitespace-nowrap ${dia ? 'bg-[#FFE9A6] text-slate-900' : 'bg-komatsu text-slate-900'}`}
                 aria-label={`Line-on ${dataBR(dia ?? d.hoje)}${dia ? '' : ' (hoje)'}`}>
                 {Sem(dia ?? d.hoje)} {dataBR(dia ?? d.hoje)}
               </span>
