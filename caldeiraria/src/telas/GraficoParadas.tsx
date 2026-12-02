@@ -12,6 +12,96 @@ type Periodo = 'hoje' | '7d' | 'mes' | 'livre'
 type Grupo = 'processo' | 'motivo' | 'celula' | 'serie' | 'posto'
 type Medida = 'tempo' | 'qtd'
 const JANELA = 120 // dias carregados no app
+const NOME_GRUPO = { processo: 'processo', motivo: 'motivo', celula: 'célula', serie: 'série', posto: 'posto' } as const
+const COR_BARRA = '#E24B4A' // paradas (validado com a linha: daltonismo e contraste)
+const COR_LINHA = '#3D3BC8' // acumulado (azul da família Komatsu, mais claro para o gráfico)
+
+/**
+ * Pareto: barras (% de cada item no total) do maior para o menor + linha do acumulado,
+ * num eixo só de 0 a 100%, com a referência dos 80%. Mais de 8 itens: o resto vira "Outros".
+ */
+function Pareto({ linhas, total, fmt, selecionado, aoTocar }: {
+  linhas: { k: string; v: number }[]
+  total: number
+  fmt: (v: number) => string
+  selecionado: string | null
+  aoTocar: (k: string) => void
+}) {
+  const MAX = 8
+  const itens = linhas.length > MAX
+    ? [...linhas.slice(0, MAX - 1), { k: `Outros (${linhas.length - MAX + 1})`, v: linhas.slice(MAX - 1).reduce((s, x) => s + x.v, 0) }]
+    : linhas
+  const W = 340, H = 262, L = 34, R = 8, T = 18, B = 74
+  const pw = W - L - R, ph = H - T - B
+  const y = (p: number) => T + ph * (1 - p / 100)
+  const bw = pw / itens.length
+  let acc = 0
+  const pts = itens.map((x, i) => {
+    acc += x.v
+    const pct = (x.v / total) * 100
+    return { ...x, i, pct, acum: (acc / total) * 100, cx: L + bw * i + bw / 2 }
+  })
+  const cruza80 = pts.findIndex((p) => p.acum >= 80 - 1e-9)
+  const curto = (s: string) => (s.length > 13 ? `${s.slice(0, 12)}…` : s)
+  /** "18h01", "45m", "3×" — curto para caber em cima da barra */
+  const compacto = (v: number, txt: string) => (txt.endsWith('×') ? txt : v >= 60 ? `${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}` : `${Math.round(v)}m`)
+  const sel = pts.find((p) => p.k === selecionado)
+  return (
+    <div>
+      {/* legenda */}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-700">
+        <span className="flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm" style={{ background: COR_BARRA }} />% do total</span>
+        <span className="flex items-center gap-1"><span className="inline-block h-0.5 w-4" style={{ background: COR_LINHA }} /><span className="inline-block h-2.5 w-2.5 -ml-2.5 rounded-full" style={{ background: COR_LINHA }} />&nbsp;acumulado</span>
+        <span className="flex items-center gap-1"><span className="inline-block w-4 border-t-2 border-dashed border-slate-400" />80%</span>
+      </div>
+      {/* leitura do item tocado */}
+      <p className="mt-1 min-h-5 text-[13px] text-slate-800" aria-live="polite">
+        {sel ? <><b>{sel.k}</b> · {fmt(sel.v)} · {Math.round(sel.pct)}% · acumulado {Math.round(sel.acum)}%</>
+          : cruza80 >= 0 ? <><b>{cruza80 + 1} de {pts.length}</b> {cruza80 === 0 ? 'item faz' : 'itens fazem'} 80% {cruza80 === 0 ? '' : 'ou mais '}do total. Toque numa barra.</> : null}
+      </p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="mx-auto mt-1 block w-full max-w-[560px]" role="img" aria-label={`Pareto: ${pts.map((p) => `${p.k} ${fmt(p.v)} (${Math.round(p.pct)}%, acumulado ${Math.round(p.acum)}%)`).join('; ')}`}>
+        {/* grade e eixo (discretos) */}
+        {[0, 25, 50, 75, 100].map((g) => (
+          <g key={g}>
+            <line x1={L} x2={W - R} y1={y(g)} y2={y(g)} stroke={g === 0 ? '#94A3B8' : '#E2E8F0'} strokeWidth="1" />
+            <text x={L - 5} y={y(g) + 3.5} textAnchor="end" fontSize="10" fill="#64748B">{g}%</text>
+          </g>
+        ))}
+        {/* barras */}
+        {pts.map((p) => {
+          const x = L + bw * p.i + Math.min(6, bw * 0.12)
+          const w = Math.max(4, bw - 2 * Math.min(6, bw * 0.12))
+          const topo = y(p.pct), base = y(0), r = Math.min(4, w / 2, base - topo)
+          const d = base - topo < 1 ? '' : `M${x},${base} V${topo + r} Q${x},${topo} ${x + r},${topo} H${x + w - r} Q${x + w},${topo} ${x + w},${topo + r} V${base} Z`
+          const on = p.k === selecionado
+          return (
+            <g key={p.k} className="cursor-pointer" onClick={() => !p.k.startsWith('Outros (') && aoTocar(p.k)}>
+              <rect x={L + bw * p.i} y={T} width={bw} height={ph + B} fill="transparent" />
+              {d && <path d={d} fill={COR_BARRA} opacity={selecionado && !on ? 0.45 : 1} stroke={on ? '#0F172A' : 'none'} strokeWidth={on ? 1.5 : 0} />}
+              <title>{`${p.k}: ${fmt(p.v)} · ${Math.round(p.pct)}% · acumulado ${Math.round(p.acum)}%`}</title>
+              <text transform={`translate(${p.cx + 3},${H - B + 9}) rotate(-40)`} textAnchor="end" fontSize="10" fontWeight="700" fill="#0F172A">{curto(p.k)}</text>
+              {p.v > 0 && (base - topo > 18
+                ? <text x={p.cx} y={topo + 15} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#fff">{compacto(p.v, fmt(p.v))}</text>
+                : <text x={p.cx} y={topo - 4} textAnchor="middle" fontSize="9.5" fontWeight="700" fill="#334155">{compacto(p.v, fmt(p.v))}</text>)}
+            </g>
+          )
+        })}
+        {/* 80% */}
+        <line x1={L} x2={W - R} y1={y(80)} y2={y(80)} stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="5 4" />
+        {/* acumulado */}
+        <polyline points={pts.map((p) => `${p.cx},${y(p.acum)}`).join(' ')} fill="none" stroke={COR_LINHA} strokeWidth="2" strokeLinejoin="round" />
+        {pts.map((p) => (
+          <g key={`a-${p.k}`} pointerEvents="none">
+            <circle cx={p.cx} cy={y(p.acum)} r="4.5" fill={COR_LINHA} stroke="#fff" strokeWidth="2" />
+            {(p.i === cruza80 || p.i === pts.length - 1 || pts.length <= 5) && (
+              <text x={p.cx} y={y(p.acum) - 8} textAnchor="middle" fontSize="10" fontWeight="700" fill="#1E293B">{Math.round(p.acum)}%</text>
+            )}
+          </g>
+        ))}
+      </svg>
+    </div>
+  )
+}
 
 export default function GraficoParadas() {
   const d = useDados()
@@ -153,11 +243,21 @@ export default function GraficoParadas() {
         </section>
       )}
 
-      {/* gráfico: barras do maior para o menor */}
+      {/* Pareto */}
+      {linhas.length > 0 && total > 0 && (
+        <section className="cartao rounded-2xl p-3.5" aria-label="Pareto">
+          <h2 className="text-[15px] font-bold text-slate-900">
+            Pareto · {medida === 'tempo' ? 'tempo parado' : 'quantidade'} por {NOME_GRUPO[grupo]}
+          </h2>
+          <Pareto linhas={linhas} total={total} fmt={fmt} selecionado={aberto} aoTocar={(k) => setAberto(aberto === k ? null : k)} />
+        </section>
+      )}
+
+      {/* lista: barras do maior para o menor, com detalhe */}
       <section className="cartao rounded-2xl p-3.5" aria-label="Gráfico">
         <h2 className="text-[15px] font-bold text-slate-900">
-          {medida === 'tempo' ? 'Tempo parado' : 'Quantidade de paradas'} por {({ processo: 'processo', motivo: 'motivo', celula: 'célula', serie: 'série', posto: 'posto' } as const)[grupo]}
-          <span className="font-normal text-slate-600"> · do maior para o menor</span>
+          {medida === 'tempo' ? 'Tempo parado' : 'Quantidade de paradas'} por {NOME_GRUPO[grupo]}
+          <span className="font-normal text-slate-600"> · toque para ver as paradas</span>
         </h2>
         {linhas.length === 0 ? (
           <p className="mt-2 text-[14px] text-slate-600">Nenhuma parada neste período.</p>
