@@ -83,7 +83,7 @@ export default function Painel() {
         <Cartao titulo="Risco no line-on" valor={r.risco.length} tom={r.risco.length ? 'vermelho' : undefined} detalhe="peças até o próximo dia útil" />
       </section>
 
-      <section className="cartao overflow-x-auto" aria-label="Por equipe e célula">
+      <section className="cartao max-w-full min-w-0 overflow-x-auto" aria-label="Por equipe e célula">
         <table className="tabela min-w-[760px]">
           <thead>
             <tr>
@@ -128,7 +128,7 @@ export default function Painel() {
         </p>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section aria-label="Paradas abertas">
           <h2 className="mb-2 text-lg font-semibold text-marinho">Paradas abertas</h2>
           {abertas.length === 0 ? <Vazio>Nenhuma parada aberta.</Vazio> : (

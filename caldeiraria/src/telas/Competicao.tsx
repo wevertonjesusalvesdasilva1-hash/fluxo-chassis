@@ -4,6 +4,7 @@ import { dataBR, duracao, horas, pct, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
 import { aoVivo, type Indicadores, periodoAnterior, placar, primeiroNome } from '../placar'
 import { useAcesso } from '../sessao'
+import { TopoAzul } from '../componentes/TopoAzul'
 
 type Escopo = 'hoje' | 'semana' | 'mes'
 const MEDALHA = ['bg-[#D4A017] text-white', 'bg-[#9CA3AF] text-white', 'bg-[#B87333] text-white']
@@ -42,16 +43,26 @@ export default function Competicao() {
   const anterior = new Map((visao === 'cm' ? antes.contraMestres : antes.equipes).map((x, i) => [x.id, { pontos: x.pontos, pos: i + 1 }]))
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Ranking performance</h1>
-        <p className="text-slate-500">Quem produz mais, entrega no prazo e não para</p>
-      </div>
+    <div className="space-y-4">
+      <TopoAzul titulo="Ranking performance">
+        <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-white/12 p-1" role="group" aria-label="Período">
+          {([['hoje', 'Hoje'], ['semana', 'Semana'], ['mes', 'Mês']] as const).map(([k, r]) => (
+            <button key={k} aria-pressed={escopo === k} className={`min-h-10 rounded-lg text-[15px] font-extrabold ${escopo === k ? 'bg-white text-marinho' : 'text-white'}`} onClick={() => setEscopo(k)}>{r}</button>
+          ))}
+        </div>
+        {!soMeu && (
+          <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-white/12 p-1" role="group" aria-label="Visão">
+            {([['cm', 'Contra-mestres'], ['equipes', 'Equipes']] as const).map(([k, r]) => (
+              <button key={k} aria-pressed={visao === k} className={`min-h-10 rounded-lg text-[15px] font-bold ${visao === k ? 'bg-white text-marinho' : 'text-white'}`} onClick={() => setVisao(k)}>{r}</button>
+            ))}
+          </div>
+        )}
+      </TopoAzul>
 
       {/* ao vivo */}
       {vivoVisivel.length > 0 && (
         <section aria-label="Ao vivo">
-          <h2 className="mb-2 flex items-center gap-2 font-semibold text-marinho">
+          <h2 className="mb-2 flex items-center gap-2 text-[15px] font-bold text-slate-900">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-vermelho" /> Agora · turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'}
           </h2>
           <div className="space-y-2.5">
@@ -62,11 +73,11 @@ export default function Competicao() {
               const parados = v.semApontar.filter((s) => s.minutos >= 45)
               const souEu = v.nome === eu
               return (
-                <div key={v.id} className={`cartao rounded-2xl p-4 ${souEu ? 'ring-2 ring-azul' : ''}`}>
+                <div key={v.id} className={`cartao rounded-2xl p-4 ${souEu ? 'outline-2 outline-offset-1 outline-marinho' : ''}`}>
                   <div className="flex items-center gap-3">
                     <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-base font-bold ${MEDALHA[i] ?? 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-lg font-semibold">{v.nome}{souEu && <span className="ml-2 rounded-md bg-azul/10 px-1.5 py-0.5 text-xs text-azul">você</span>}</div>
+                      <div className="truncate text-lg font-semibold">{v.nome}{souEu && <span className="ml-2 rounded-md bg-marinho px-1.5 py-0.5 text-xs text-white">você</span>}</div>
                       <div className="text-sm text-slate-500">{v.detalhe}</div>
                     </div>
                     <div className="text-right">
@@ -97,19 +108,7 @@ export default function Competicao() {
 
       {/* ranking */}
       <section aria-label="Ranking">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-marinho">Ranking · {per.de === per.ate ? dataBR(per.de) : `${dataBR(per.de)} a ${dataBR(per.ate)}`}</h2>
-          <div className="flex gap-1.5">
-            {([['hoje', 'Hoje'], ['semana', 'Semana'], ['mes', 'Mês']] as const).map(([k, r]) => (
-              <button key={k} className={`${escopo === k ? 'chip-on' : 'chip-off'} min-h-10 rounded-full px-3 text-sm`} onClick={() => setEscopo(k)}>{r}</button>
-            ))}
-          </div>
-        </div>
-        {!soMeu && <div className="mb-3 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/60 p-1">
-          {([['cm', 'Contra-mestres'], ['equipes', 'Equipes']] as const).map(([k, r]) => (
-            <button key={k} className={`min-h-11 rounded-xl text-[15px] font-medium ${visao === k ? 'bg-white text-marinho shadow-sm' : 'text-slate-600'}`} onClick={() => setVisao(k)}>{r}</button>
-          ))}
-        </div>}
+        <h2 className="mb-2 text-[15px] font-bold text-slate-900">Ranking <span className="font-normal text-slate-600">· {per.de === per.ate ? dataBR(per.de) : `${dataBR(per.de)} a ${dataBR(per.ate)}`}</span></h2>
         {lista.length === 0 ? <Vazio>{soMeu ? 'Sem dados do seu perfil neste período.' : 'Sem equipes cadastradas.'}</Vazio> : (
           <div className="space-y-2.5">
             {lista.map((x, i) => <Linha key={x.id} x={x} pos={i + 1} antes={anterior.get(x.id)} meta={d.cfg.meta} souEu={(soMeu || visao === 'cm') && x.nome === eu} />)}
@@ -128,11 +127,11 @@ function Linha({ x, pos, antes, meta, souEu }: { x: Indicadores; pos: number; an
   const delta = antes ? x.pontos - antes.pontos : null
   const corPerf = x.performance == null ? 'text-slate-400' : x.performance >= meta ? 'text-verde' : x.performance >= 0.7 ? 'text-ambar' : 'text-vermelho'
   return (
-    <div className={`cartao rounded-2xl p-4 ${souEu ? 'ring-2 ring-azul' : ''}`}>
+    <div className={`cartao rounded-2xl p-4 ${souEu ? 'outline-2 outline-offset-1 outline-marinho' : ''}`}>
       <div className="flex items-center gap-3">
         <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-bold ${MEDALHA[pos - 1] ?? 'bg-slate-100 text-slate-600'}`}>{pos}º</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-semibold">{x.nome}{souEu && <span className="ml-2 rounded-md bg-azul/10 px-1.5 py-0.5 text-xs text-azul">você</span>}</div>
+          <div className="truncate text-lg font-semibold">{x.nome}{souEu && <span className="ml-2 rounded-md bg-marinho px-1.5 py-0.5 text-xs text-white">você</span>}</div>
           <div className="truncate text-sm text-slate-500">{x.detalhe}</div>
         </div>
         <div className="text-right">

@@ -8,7 +8,7 @@
   --color-verde: #2e9e5b;
   --color-ambar: #d98a1f;
   --color-vermelho: #c62828;
-  --color-fundo: #f3f4f6;
+  --color-fundo: #f6f7f9;
   /* tela do turno (chão de fábrica) */
   --color-komatsu: #ffc20e; /* só replan */
   --color-concluir: #1e9e4a; /* só concluir */
@@ -28,7 +28,7 @@ body {
 }
 
 @utility cartao {
-  @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+  @apply rounded-xl bg-white shadow-[0_1px_3px_rgba(15,23,42,0.08),0_1px_2px_rgba(15,23,42,0.04)];
 }
 
 @utility btn {
