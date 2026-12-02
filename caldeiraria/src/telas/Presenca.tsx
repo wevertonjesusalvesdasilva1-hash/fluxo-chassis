@@ -4,6 +4,7 @@ import { postosDaCelula, useCelulaEscolhida } from '../chao'
 import { EscolhaCelula } from '../componentes/EscolhaCelula'
 import { dataBR, horas, Modal, useAviso, Vazio } from '../componentes/ui'
 import { type ColaboradorRow, useDados } from '../dados'
+import { primeiroNome } from '../placar'
 import { useAcesso } from '../sessao'
 import { erroTexto, sb } from '../supabase'
 
@@ -52,10 +53,19 @@ export default function Presenca() {
             {disp?.presentes ?? 0} presentes · {disp?.faltas ?? 0} faltas · {horas(disp?.horas ?? 0)} disponíveis
           </p>
         </div>
-        <div className="flex gap-2" role="group" aria-label="Turno">
-          {(['DIA', 'NOITE'] as const).map((t) => (
-            <button key={t} className={t === turno ? 'chip-on' : 'chip-off'} onClick={() => setTurno(t)}>{t === 'DIA' ? 'Dia' : 'Noite'}</button>
-          ))}
+        <div>
+          <div className="mb-1 text-sm font-semibold text-slate-600">Contra-mestre</div>
+          <div className="flex gap-2" role="group" aria-label="Turno">
+            {(['DIA', 'NOITE'] as const).map((t) => {
+              const cm = t === 'DIA' ? d.mapaCelulas.get(celulaId)?.cm_dia : d.mapaCelulas.get(celulaId)?.cm_noite
+              return (
+                <button key={t} className={`${t === turno ? 'chip-on' : 'chip-off'} gap-1.5`} onClick={() => setTurno(t)}
+                  aria-label={`Turno ${t === 'DIA' ? 'dia' : 'noite'}${cm ? ` · ${cm}` : ''}`}>
+                  <span aria-hidden>{t === 'DIA' ? '☀️' : '🌙'}</span>{cm ? primeiroNome(cm) : t === 'DIA' ? 'Dia' : 'Noite'}
+                </button>
+              )
+            })}
+          </div>
         </div>
       </div>
 
