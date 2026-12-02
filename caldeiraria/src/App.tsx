@@ -38,7 +38,7 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
-  const telaTurno = useLocation().pathname === '/replan'
+  const telaTurno = ['/replan', '/paradas'].includes(useLocation().pathname)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
   const abertas = d.paradas.filter((p) => !p.fim).length

@@ -9,7 +9,32 @@ export const MOTIVOS = [
   'Qualidade/retrabalho', 'Sem operador', 'Setup/troca de modelo', 'Outro',
 ] as const
 
+/** Ícone de cada motivo (paradas e atrasos). */
+export const ICONE_MOTIVO: Record<string, string> = {
+  'Falta de material': '📦', 'Máquina/manutenção': '🔧', 'Arame/gás': '🔥', 'Aguardando ponte': '🏗️',
+  'Qualidade/retrabalho': '🔍', 'Sem operador': '👷', 'Setup/troca de modelo': '🔄', 'Outro': '✏️',
+}
+/** Quebra o rótulo depois da barra ("Máquina/ manutenção") para caber no botão. */
+export const quebra = (s: string) => s.replace('/', '/\u200b')
+
+/** Grade de motivos com ícone (3 colunas, botões grandes, 1 toque). */
+export function GradeMotivos({ valor, aoMudar }: { valor: string | null; aoMudar: (m: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Motivo">
+      {MOTIVOS.map((m) => (
+        <button key={m} type="button" onClick={() => aoMudar(m)} aria-pressed={valor === m}
+          className={`flex min-h-[68px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 text-center text-[13px] leading-tight font-bold ${valor === m ? 'border-atraso-forte bg-[#FEF3F2] text-atraso-forte' : 'border-slate-200 bg-white text-slate-800'}`}>
+          <span className="text-xl leading-none" aria-hidden>{ICONE_MOTIVO[m]}</span><span className="break-words">{quebra(m)}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** O que o operador faz enquanto a peça não chega (ele não fica parado). */
+export const ICONE_ATIVIDADE: Record<string, string> = {
+  'Adiantar outra peça': '⏩', '5S / organização': '🧹', 'Treinamento': '🎓', 'Ajudar outro posto': '🤝', 'Manutenção preventiva': '🛠️', 'Outro': '✏️',
+}
 export const ATIVIDADES = [
   'Adiantar outra peça', '5S / organização', 'Treinamento', 'Ajudar outro posto', 'Manutenção preventiva', 'Outro',
 ] as const
@@ -47,12 +72,12 @@ export function CampoOperador({ obrigatorio, valor, aoMudar }: {
 }) {
   return (
     <div>
-      <div className="rotulo">{obrigatorio ? 'O que o operador vai fazer enquanto isso?' : 'O que o operador vai fazer? (opcional)'}</div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="mb-1.5 text-[15px] font-bold text-slate-900">{obrigatorio ? 'O que o operador vai fazer enquanto isso?' : 'O que o operador vai fazer?'} <span className={`text-[13px] font-semibold ${obrigatorio ? 'text-atraso-forte' : 'text-slate-500'}`}>{obrigatorio ? 'obrigatório' : 'opcional'}</span></div>
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="O que o operador vai fazer">
         {ATIVIDADES.map((x) => (
-          <button key={x} type="button" onClick={() => aoMudar({ ...valor, atividade: valor.atividade === x ? null : x })}
-            className={`${valor.atividade === x ? 'border-[#E0A100] bg-[#FFC20E] text-slate-900' : 'border-slate-300 bg-white text-slate-700'} chip justify-center text-center`}>
-            {x}
+          <button key={x} type="button" onClick={() => aoMudar({ ...valor, atividade: valor.atividade === x ? null : x })} aria-pressed={valor.atividade === x}
+            className={`flex min-h-[60px] flex-col items-center justify-center gap-0.5 rounded-xl border-2 px-1 text-center text-[13px] leading-tight font-bold ${valor.atividade === x ? 'border-[#E0A100] bg-[#FFF4CC] text-slate-900' : 'border-slate-200 bg-white text-slate-700'}`}>
+            <span className="text-lg leading-none" aria-hidden>{ICONE_ATIVIDADE[x]}</span>{x}
           </button>
         ))}
       </div>
@@ -88,12 +113,7 @@ export function PararPeca({ e, aoFechar, aoSalvar }: {
   return (
     <Modal titulo={`Parar ${e.peca.serie}`} aoFechar={aoFechar}>
       <p className="mb-3 text-[15px] text-slate-600">{e.peca.modelo} · {e.peca.peca}{e.proxima ? ` · em ${e.proxima.operacao}` : ''}</p>
-      <div className="grid grid-cols-2 gap-2">
-        {MOTIVOS.map((m) => (
-          <button key={m} onClick={() => setMotivo(m)}
-            className={`${motivo === m ? 'chip-on' : 'chip-off'} justify-center text-center ${m === 'Falta de material' ? 'col-span-2' : ''}`}>{m}</button>
-        ))}
-      </div>
+      <GradeMotivos valor={motivo} aoMudar={setMotivo} />
       <label className="rotulo mt-4" htmlFor="obs-parar">{material ? 'O que falta?' : 'Observação (opcional)'}</label>
       <input id="obs-parar" className="campo" value={obs} onChange={(x) => setObs(x.target.value)} maxLength={300}
         placeholder={material ? 'Ex.: Scase, chapa 12,7, kit de fixação' : ''} />

@@ -8,7 +8,7 @@ import { FAMILIAS, familiaDasSeries } from '../componentes/GrupoPecas'
 import { dataBR, duracao, hora, Modal, useAviso, Vazio } from '../componentes/ui'
 import { atrasoDaEtapa, type MotivoEscolhido, useConcluir } from '../conclusao'
 import { type Dados, useDados } from '../dados'
-import { encerrarParada, MOTIVOS, PararPeca, registrarParada } from '../paradas'
+import { encerrarParada, ICONE_MOTIVO, MOTIVOS, PararPeca, registrarParada } from '../paradas'
 import { useAcesso } from '../sessao'
 import { InformarTempo, TextoComparacao } from '../tempoInformado'
 
@@ -33,12 +33,8 @@ const gravar = (k: string, v: string) => { try { localStorage.setItem(k, v) } ca
 const nomeFam = (f: string) => (f === 'BULLDOZER' ? 'Bulldozer' : f)
 
 /** Motivos da tela de concluir. "Acima do tempo padrão" e "Outro + obs." gravam como "Outro" (lista aceita pelo banco). */
-const ICONES: Record<string, string> = {
-  'Falta de material': '📦', 'Máquina/manutenção': '🔧', 'Arame/gás': '🔥', 'Aguardando ponte': '🏗️',
-  'Qualidade/retrabalho': '🔍', 'Sem operador': '👷', 'Setup/troca de modelo': '🔄',
-}
 const MOTIVOS_TELA: { rotulo: string; icone: string; motivo: string; obs?: string; pedeObs?: boolean }[] = [
-  ...MOTIVOS.filter((m) => m !== 'Outro').map((m) => ({ rotulo: m, motivo: m, icone: ICONES[m] ?? '•' })),
+  ...MOTIVOS.filter((m) => m !== 'Outro').map((m) => ({ rotulo: m, motivo: m, icone: ICONE_MOTIVO[m] ?? '•' })),
   { rotulo: 'Acima do tempo padrão', icone: '⏱', motivo: 'Outro', obs: 'Acima do tempo padrão' },
   { rotulo: 'Outro + obs.', icone: '✏️', motivo: 'Outro', pedeObs: true },
 ]
