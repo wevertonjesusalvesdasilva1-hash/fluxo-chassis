@@ -2,17 +2,15 @@ import { useMemo, useState } from 'react'
 import { serieDaParada, somarDias } from '../calculo'
 import { TopoAzul } from '../componentes/TopoAzul'
 import { dataBR, duracao, hora } from '../componentes/ui'
-import { type ParadaRow, useDados } from '../dados'
+import { useDados } from '../dados'
 import { ICONE_MOTIVO } from '../paradas'
 
 // Gráfico das paradas: barras horizontais do maior para o menor no período escolhido,
-// agrupadas por processo (etapa), motivo, célula, série ou posto, em tempo parado ou quantidade.
+// Pareto dos motivos de parada no período, com filtro por processo (do que mais para ao que menos para) e o extrato.
 
 type Periodo = 'hoje' | '7d' | 'mes' | 'livre'
-type Grupo = 'processo' | 'motivo' | 'celula' | 'serie' | 'posto'
 type Medida = 'tempo' | 'qtd'
 const JANELA = 120 // dias carregados no app
-const NOME_GRUPO = { processo: 'processo', motivo: 'motivo', celula: 'célula', serie: 'série', posto: 'posto' } as const
 const COR_BARRA = '#E24B4A' // paradas (validado com a linha: daltonismo e contraste)
 const COR_LINHA = '#3D3BC8' // acumulado (azul da família Komatsu, mais claro para o gráfico)
 
@@ -31,7 +29,7 @@ function Pareto({ linhas, total, fmt, selecionado, aoTocar }: {
   const itens = linhas.length > MAX
     ? [...linhas.slice(0, MAX - 1), { k: `Outros (${linhas.length - MAX + 1})`, v: linhas.slice(MAX - 1).reduce((s, x) => s + x.v, 0) }]
     : linhas
-  const W = 340, H = 262, L = 34, R = 8, T = 18, B = 74
+  const W = 340, H = 262, L = 44, R = 8, T = 18, B = 74
   const pw = W - L - R, ph = H - T - B
   const y = (p: number) => T + ph * (1 - p / 100)
   const bw = pw / itens.length
@@ -42,7 +40,7 @@ function Pareto({ linhas, total, fmt, selecionado, aoTocar }: {
     return { ...x, i, pct, acum: (acc / total) * 100, cx: L + bw * i + bw / 2 }
   })
   const cruza80 = pts.findIndex((p) => p.acum >= 80 - 1e-9)
-  const curto = (s: string) => (s.length > 13 ? `${s.slice(0, 12)}…` : s)
+  const curto = (s: string) => (s.length > 12 ? `${s.slice(0, 11)}…` : s)
   /** "18h01", "45m", "3×" — curto para caber em cima da barra */
   const compacto = (v: number, txt: string) => (txt.endsWith('×') ? txt : v >= 60 ? `${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}` : `${Math.round(v)}m`)
   const sel = pts.find((p) => p.k === selecionado)
@@ -109,10 +107,10 @@ export default function GraficoParadas() {
   const [periodo, setPeriodo] = useState<Periodo>('7d')
   const [de, setDe] = useState(somarDias(hoje, -6))
   const [ate, setAte] = useState(hoje)
-  const [grupo, setGrupo] = useState<Grupo>('processo')
   const [medida, setMedida] = useState<Medida>('tempo')
   const [cel, setCel] = useState<string>('*')
-  const [aberto, setAberto] = useState<string | null>(null)
+  const [proc, setProc] = useState<string | null>(null) // processo escolhido (null = todos)
+  const [motivoSel, setMotivoSel] = useState<string | null>(null) // barra do Pareto tocada
 
   const intervalo = periodo === 'hoje' ? { de: hoje, ate: hoje }
     : periodo === '7d' ? { de: somarDias(hoje, -6), ate: hoje }
@@ -120,65 +118,75 @@ export default function GraficoParadas() {
     : { de: de <= ate ? de : ate, ate: de <= ate ? ate : de }
   const limite = somarDias(hoje, -JANELA)
 
-  const paradas = useMemo(() => d.paradas.filter((p) => p.data_turno && p.data_turno >= intervalo.de && p.data_turno <= intervalo.ate &&
+  const doPeriodo = useMemo(() => d.paradas.filter((p) => p.data_turno && p.data_turno >= intervalo.de && p.data_turno <= intervalo.ate &&
     (cel === '*' || p.celula_id === cel)), [d.paradas, intervalo.de, intervalo.ate, cel])
 
   // processo (etapa) em que a parada aconteceu: o do posto; sem posto, a etapa em que a peça estava naquela hora
   const etapasPorPeca = useMemo(() => new Map(d.estados.map((e) => [e.peca.chave, e.peca.etapas])), [d.estados])
-  const processoDa = (p: ParadaRow): string => {
-    if (p.posto_id) { const et = d.mapaPostos.get(p.posto_id)?.etapa; if (et) return et }
-    const m = (p.obs ?? '').match(/Etapa ([^·]+)/)
-    if (m) return m[1].trim()
-    const sp = serieDaParada(p)
-    if (sp.serie && sp.peca) {
-      const k = `${sp.serie}|${p.celula_id}|${sp.peca}`
-      const etapas = etapasPorPeca.get(k)
-      if (etapas?.length) {
-        const ini = new Date(p.inicio).getTime()
-        const feitas = new Set((d.idxAp.porPeca.get(k) ?? []).filter((a) => new Date(a.em).getTime() <= ini).map((a) => a.etapa))
-        const t = etapas.find((x) => !feitas.has(x.etapa))
-        if (t) return t.operacao
+  const processoDe = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of doPeriodo) {
+      let r: string | null = null
+      if (p.posto_id) r = d.mapaPostos.get(p.posto_id)?.etapa ?? null
+      if (!r) { const x = (p.obs ?? '').match(/Etapa ([^·]+)/); if (x) r = x[1].trim() }
+      if (!r) {
+        const sp = serieDaParada(p)
+        if (sp.serie && sp.peca) {
+          const k = `${sp.serie}|${p.celula_id}|${sp.peca}`
+          const etapas = etapasPorPeca.get(k)
+          if (etapas?.length) {
+            const ini = new Date(p.inicio).getTime()
+            const feitas = new Set((d.idxAp.porPeca.get(k) ?? []).filter((a) => new Date(a.em).getTime() <= ini).map((a) => a.etapa))
+            r = etapas.find((t) => !feitas.has(t.etapa))?.operacao ?? null
+          }
+        }
       }
+      m.set(p.id, r ?? 'Sem processo')
     }
-    return 'Sem processo (célula inteira)'
-  }
-  const chave = (p: ParadaRow) => {
-    if (grupo === 'processo') return processoDa(p)
-    if (grupo === 'motivo') return p.motivo
-    if (grupo === 'celula') return d.mapaCelulas.get(p.celula_id)?.nome ?? '—'
-    if (grupo === 'serie') return serieDaParada(p).serie ?? 'Sem série'
-    return p.posto_id ? d.mapaPostos.get(p.posto_id)?.nome ?? '—' : `${d.mapaCelulas.get(p.celula_id)?.nome ?? ''} · célula inteira`
-  }
-  const linhas = useMemo(() => {
-    const m = new Map<string, { min: number; n: number; lista: ParadaRow[]; motivos: Map<string, number> }>()
-    for (const p of paradas) {
-      const k = chave(p)
-      const x = m.get(k) ?? { min: 0, n: 0, lista: [] as ParadaRow[], motivos: new Map<string, number>() }
-      const mm = d.minParada(p)
-      x.min += mm; x.n += 1; x.lista.push(p)
-      x.motivos.set(p.motivo, (x.motivos.get(p.motivo) ?? 0) + (medida === 'tempo' ? mm : 1))
+    return m
+  }, [doPeriodo, d.mapaPostos, d.idxAp, etapasPorPeca])
+
+  const valorDe = (min: number, n: number) => (medida === 'tempo' ? min : n)
+  const fmt = (v: number) => (medida === 'tempo' ? duracao(v) : `${v}×`)
+
+  // processos do que mais para ao que menos para (filtro)
+  const processos = useMemo(() => {
+    const m = new Map<string, { min: number; n: number }>()
+    for (const p of doPeriodo) {
+      const k = processoDe.get(p.id) ?? 'Sem processo'
+      const x = m.get(k) ?? { min: 0, n: 0 }
+      x.min += d.minParada(p); x.n += 1
       m.set(k, x)
     }
-    const valor = (x: { min: number; n: number }) => (medida === 'tempo' ? x.min : x.n)
-    return [...m.entries()].map(([k, x]) => {
-      const v = valor(x)
-      const [mot, mv] = [...x.motivos.entries()].sort((a, b) => b[1] - a[1])[0] ?? ['', 0]
-      return { k, ...x, v, principal: mot, principalPct: v ? Math.round((mv / v) * 100) : 0 }
-    }).sort((a, b) => b.v - a.v || a.k.localeCompare(b.k))
-  }, [paradas, grupo, medida, d]) // eslint-disable-line react-hooks/exhaustive-deps
+    return [...m.entries()].map(([k, x]) => ({ k, ...x, v: valorDe(x.min, x.n) })).sort((a, b) => b.v - a.v || a.k.localeCompare(b.k))
+  }, [doPeriodo, processoDe, medida, d]) // eslint-disable-line react-hooks/exhaustive-deps
+  const procValido = proc && processos.some((x) => x.k === proc) ? proc : null
+  const paradas = procValido ? doPeriodo.filter((p) => processoDe.get(p.id) === procValido) : doPeriodo
+
+  // Pareto por motivo
+  const linhas = useMemo(() => {
+    const m = new Map<string, { min: number; n: number }>()
+    for (const p of paradas) {
+      const x = m.get(p.motivo) ?? { min: 0, n: 0 }
+      x.min += d.minParada(p); x.n += 1
+      m.set(p.motivo, x)
+    }
+    return [...m.entries()].map(([k, x]) => ({ k, ...x, v: valorDe(x.min, x.n) })).sort((a, b) => b.v - a.v || a.k.localeCompare(b.k))
+  }, [paradas, medida, d]) // eslint-disable-line react-hooks/exhaustive-deps
   const total = linhas.reduce((s, x) => s + x.v, 0)
-  const max = Math.max(1, ...linhas.map((x) => x.v))
-  const fmt = (v: number) => (medida === 'tempo' ? duracao(v) : `${v}×`)
   const totalMin = paradas.reduce((s, p) => s + d.minParada(p), 0)
-  let acumulado = 0
+  const totalProc = processos.reduce((s, x) => s + x.v, 0)
+  const motivoValido = motivoSel && linhas.some((x) => x.k === motivoSel) ? motivoSel : null
+  const extrato = (motivoValido ? paradas.filter((p) => p.motivo === motivoValido) : paradas).slice().sort((x, y) => y.inicio.localeCompare(x.inicio))
+  const extratoMin = extrato.reduce((s, p) => s + d.minParada(p), 0)
 
   const seg = (on: boolean) => `min-h-10 rounded-lg text-[14px] font-extrabold ${on ? 'bg-white text-marinho' : 'text-white'}`
-  const chip = (on: boolean) => `min-h-10 shrink-0 rounded-full border px-3 text-[14px] font-bold ${on ? 'border-marinho bg-marinho text-white' : 'border-slate-300 bg-white text-slate-800'}`
+  const chip = (on: boolean) => `flex min-h-11 shrink-0 flex-col items-start justify-center rounded-xl border px-3 py-1 text-left ${on ? 'border-marinho bg-marinho text-white' : 'border-slate-300 bg-white text-slate-900'}`
   const celulas = d.celulas.filter((c) => c.ativo && c.tipo === 'producao').sort((x, y) => x.ordem - y.ordem)
 
   return (
     <div className="space-y-3">
-      <TopoAzul titulo="Gráfico das paradas">
+      <TopoAzul titulo="Pareto das paradas">
         <div className="mt-1.5 grid grid-cols-4 gap-1 rounded-xl bg-white/12 p-1" role="group" aria-label="Período">
           {([['hoje', 'Hoje'], ['7d', '7 dias'], ['mes', 'Mês'], ['livre', 'De/Até']] as const).map(([k, r]) => (
             <button key={k} aria-pressed={periodo === k} className={seg(periodo === k)} onClick={() => setPeriodo(k)}>{r}</button>
@@ -201,116 +209,92 @@ export default function GraficoParadas() {
         </div>
       </TopoAzul>
 
-      {/* filtros numa linha */}
-      <div className="space-y-2">
-        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4" role="group" aria-label="Agrupar por">
-          <span className="self-center pr-1 text-[13px] font-semibold text-slate-600">Por:</span>
-          {([['processo', 'Processo'], ['motivo', 'Motivo'], ['celula', 'Célula'], ['serie', 'Série'], ['posto', 'Posto']] as const).map(([k, r]) => (
-            <button key={k} aria-pressed={grupo === k} className={chip(grupo === k)} onClick={() => { setGrupo(k); setAberto(null) }}>{r}</button>
+      {/* medida e célula */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1" role="group" aria-label="Medida">
+          {([['tempo', 'Tempo parado'], ['qtd', 'Quantidade']] as const).map(([k, r]) => (
+            <button key={k} aria-pressed={medida === k} onClick={() => setMedida(k)}
+              className={`min-h-10 rounded-lg px-3 text-[14px] font-bold ${medida === k ? 'bg-white text-marinho shadow-sm' : 'text-slate-700'}`}>{r}</button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1" role="group" aria-label="Medida">
-            {([['tempo', 'Tempo parado'], ['qtd', 'Quantidade']] as const).map(([k, r]) => (
-              <button key={k} aria-pressed={medida === k} onClick={() => setMedida(k)}
-                className={`min-h-10 rounded-lg px-3 text-[14px] font-bold ${medida === k ? 'bg-white text-marinho shadow-sm' : 'text-slate-700'}`}>{r}</button>
-            ))}
-          </div>
-          <select value={cel} onChange={(e) => { setCel(e.target.value); setAberto(null) }} aria-label="Célula"
-            className="min-h-11 w-full min-w-0 basis-full rounded-xl border border-slate-300 bg-white px-2 text-[15px] font-semibold text-slate-900 tab:basis-auto tab:flex-1">
-            <option value="*">Todas as células</option>
-            {celulas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-          </select>
-        </div>
+        <select value={cel} onChange={(e) => { setCel(e.target.value); setProc(null); setMotivoSel(null) }} aria-label="Célula"
+          className="min-h-11 w-full min-w-0 basis-full rounded-xl border border-slate-300 bg-white px-2 text-[15px] font-semibold text-slate-900 tab:basis-auto tab:flex-1">
+          <option value="*">Todas as células</option>
+          {celulas.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
       </div>
 
-      {/* destaque: a maior */}
+      {/* filtro de processo: do que mais para ao que menos para */}
+      <section aria-label="Processo">
+        <div className="mb-1 text-[14px] font-bold text-slate-900">Processo <span className="font-normal text-slate-600">· do que mais para ao que menos para</span></div>
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1" role="group" aria-label="Filtrar processo">
+          <button aria-pressed={!procValido} className={chip(!procValido)} onClick={() => { setProc(null); setMotivoSel(null) }}>
+            <span className="text-[14px] font-extrabold">Todos</span><span className="text-[12px] opacity-80 tabular-nums">{fmt(totalProc)}</span>
+          </button>
+          {processos.map((x, i) => (
+            <button key={x.k} aria-pressed={procValido === x.k} className={chip(procValido === x.k)} onClick={() => { setProc(procValido === x.k ? null : x.k); setMotivoSel(null) }}>
+              <span className="text-[14px] font-extrabold whitespace-nowrap"><span className="opacity-60">{i + 1}º</span> {x.k}</span>
+              <span className="text-[12px] opacity-80 tabular-nums">{fmt(x.v)}{totalProc ? ` · ${Math.round((x.v / totalProc) * 100)}%` : ''}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* destaque */}
       {linhas.length > 0 && total > 0 && (
         <section className="cartao rounded-2xl border-l-[6px] border-[#E24B4A] p-3.5" aria-label="Maior parada">
-          <div className="text-[13px] font-bold tracking-wide text-slate-600 uppercase">
-            Onde mais para{grupo === 'processo' ? ' no processo' : grupo === 'motivo' ? ' (motivo)' : grupo === 'celula' ? ' (célula)' : grupo === 'serie' ? ' (série)' : ' (posto)'}
-          </div>
-          <div className="mt-0.5 text-[26px] leading-8 font-extrabold break-words text-slate-900">{grupo === 'motivo' && <span aria-hidden>{ICONE_MOTIVO[linhas[0].k] ?? ''} </span>}{linhas[0].k}</div>
+          <div className="text-[13px] font-bold tracking-wide text-slate-600 uppercase">Maior motivo{procValido ? ` no ${procValido}` : ''}</div>
+          <div className="mt-0.5 text-[24px] leading-8 font-extrabold break-words text-slate-900"><span aria-hidden>{ICONE_MOTIVO[linhas[0].k] ?? ''} </span>{linhas[0].k}</div>
           <div className="text-[15px] text-slate-800">
             <b className="text-atraso-forte">{fmt(linhas[0].v)}</b> · <b>{Math.round((linhas[0].v / total) * 100)}%</b> {medida === 'tempo' ? 'do tempo parado' : 'das paradas'}
-            {grupo !== 'motivo' && linhas[0].principal && <> · principalmente <b>{linhas[0].principal}</b></>}
           </div>
-          {linhas.length > 1 && (
-            <div className="mt-1 text-[13px] text-slate-600">
-              Depois: {linhas.slice(1, 3).map((x) => `${x.k} (${fmt(x.v)})`).join(' · ')}
-            </div>
-          )}
+          {linhas.length > 1 && <div className="mt-1 text-[13px] text-slate-600">Depois: {linhas.slice(1, 3).map((x) => `${x.k} (${fmt(x.v)})`).join(' · ')}</div>}
         </section>
       )}
 
-      {/* Pareto */}
-      {linhas.length > 0 && total > 0 && (
+      {/* Pareto por motivo */}
+      {linhas.length === 0 || total === 0 ? (
+        <p className="cartao rounded-2xl p-3.5 text-[14px] text-slate-600">Nenhuma parada neste período{procValido ? ` no ${procValido}` : ''}.</p>
+      ) : (
         <section className="cartao rounded-2xl p-3.5" aria-label="Pareto">
           <h2 className="text-[15px] font-bold text-slate-900">
-            Pareto · {medida === 'tempo' ? 'tempo parado' : 'quantidade'} por {NOME_GRUPO[grupo]}
+            Pareto dos motivos{procValido ? ` · ${procValido}` : ''} <span className="font-normal text-slate-600">· {medida === 'tempo' ? 'tempo parado' : 'quantidade'}</span>
           </h2>
-          <Pareto linhas={linhas} total={total} fmt={fmt} selecionado={aberto} aoTocar={(k) => setAberto(aberto === k ? null : k)} />
+          <Pareto linhas={linhas} total={total} fmt={fmt} selecionado={motivoValido} aoTocar={(k) => setMotivoSel(motivoValido === k ? null : k)} />
         </section>
       )}
 
-      {/* lista: barras do maior para o menor, com detalhe */}
-      <section className="cartao rounded-2xl p-3.5" aria-label="Gráfico">
-        <h2 className="text-[15px] font-bold text-slate-900">
-          {medida === 'tempo' ? 'Tempo parado' : 'Quantidade de paradas'} por {NOME_GRUPO[grupo]}
-          <span className="font-normal text-slate-600"> · toque para ver as paradas</span>
-        </h2>
-        {linhas.length === 0 ? (
-          <p className="mt-2 text-[14px] text-slate-600">Nenhuma parada neste período.</p>
-        ) : (
-          <ol className="mt-2.5 space-y-2.5">
-            {linhas.map((x, i) => {
-              acumulado += x.v
-              const pct = total ? Math.round((x.v / total) * 100) : 0
-              const acum = total ? Math.round((acumulado / total) * 100) : 0
-              const on = aberto === x.k
+      {/* extrato */}
+      <section className="cartao rounded-2xl p-3.5" aria-label="Extrato">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+          <h2 className="text-[15px] font-bold text-slate-900">
+            Extrato · {procValido ?? 'todos os processos'}{motivoValido ? ` · ${motivoValido}` : ''}
+          </h2>
+          <span className="text-[13px] text-slate-700 tabular-nums">{extrato.length} parada{extrato.length === 1 ? '' : 's'} · <b>{duracao(extratoMin)}</b></span>
+        </div>
+        {motivoValido && (
+          <button className="mt-1 min-h-9 rounded-full border border-slate-300 px-3 text-[13px] font-bold text-marinho" onClick={() => setMotivoSel(null)}>✕ tirar o filtro do motivo</button>
+        )}
+        {extrato.length === 0 ? <p className="mt-2 text-[14px] text-slate-600">Nenhuma parada.</p> : (
+          <ul className="mt-1.5 divide-y divide-slate-100">
+            {extrato.slice(0, 300).map((p) => {
+              const sp = serieDaParada(p)
               return (
-                <li key={x.k}>
-                  <button className="block w-full text-left" onClick={() => setAberto(on ? null : x.k)} aria-expanded={on}
-                    title={`${x.k}: ${duracao(x.min)} · ${x.n} parada${x.n === 1 ? '' : 's'} · ${pct}% do total · acumulado ${acum}%`}>
-                    <div className="flex items-baseline justify-between gap-2 text-[14px]">
-                      <span className="min-w-0 font-bold break-words text-slate-900">
-                        <span className="mr-1 inline-block w-5 text-right font-semibold text-slate-500 tabular-nums">{i + 1}</span>
-                        {grupo === 'motivo' && <span aria-hidden>{ICONE_MOTIVO[x.k] ?? '•'} </span>}{x.k}
-                      </span>
-                      <b className="shrink-0 tabular-nums text-slate-900">{fmt(x.v)}</b>
-                    </div>
-                    <div className="mt-1 ml-6 h-3.5 overflow-hidden rounded-r bg-slate-100">
-                      <div className="h-full rounded-r bg-[#E24B4A] transition-[width] duration-500" style={{ width: `${Math.max(1.5, (x.v / max) * 100)}%` }} />
-                    </div>
-                    <div className="mt-0.5 ml-6 flex justify-between text-[12px] text-slate-600 tabular-nums">
-                      <span>{pct}% do total · {medida === 'tempo' ? `${x.n} parada${x.n === 1 ? '' : 's'}` : duracao(x.min)}{grupo !== 'motivo' && x.principal ? ` · ${ICONE_MOTIVO[x.principal] ?? ''} ${x.principal}${x.principalPct < 100 ? ` ${x.principalPct}%` : ''}` : ''}</span>
-                      <span>acumulado {acum}%</span>
-                    </div>
-                  </button>
-                  {on && (
-                    <ul className="mt-1.5 ml-6 divide-y divide-slate-100 rounded-xl bg-slate-50 px-2.5">
-                      {[...x.lista].sort((a, b) => b.inicio.localeCompare(a.inicio)).slice(0, 40).map((p) => {
-                        const sp = serieDaParada(p)
-                        return (
-                          <li key={p.id} className="flex items-center justify-between gap-2 py-1.5 text-[13px]">
-                            <span className="min-w-0 text-slate-800">
-                              <b>{dataBR(p.data_turno)}</b> {hora(p.inicio)}{p.fim ? `–${hora(p.fim)}` : ' (aberta)'} · {d.mapaCelulas.get(p.celula_id)?.nome}
-                              {sp.serie ? ` · ${sp.serie}` : ''}{grupo !== 'motivo' ? ` · ${p.motivo}` : ''}{sp.texto ? `: ${sp.texto}` : ''}
-                            </span>
-                            <b className="shrink-0 tabular-nums">{duracao(d.minParada(p))}</b>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
+                <li key={p.id} className="flex items-start justify-between gap-2 py-2">
+                  <span className="min-w-0 text-[13px] leading-snug text-slate-700">
+                    <b className="text-slate-900">{dataBR(p.data_turno)} · {hora(p.inicio)}{p.fim ? `–${hora(p.fim)}` : ' (aberta)'}</b>
+                    <span className="block">{d.mapaCelulas.get(p.celula_id)?.nome}{sp.serie ? ` · ${sp.serie}` : ''} · {processoDe.get(p.id)}{p.posto_id ? ` (${d.mapaPostos.get(p.posto_id)?.nome ?? ''})` : ''}</span>
+                    <span className="block font-semibold text-slate-900"><span aria-hidden>{ICONE_MOTIVO[p.motivo] ?? '•'}</span> {p.motivo}{sp.texto ? <span className="font-normal text-atraso-forte">: {sp.texto}</span> : null}</span>
+                    {sp.enquanto && <span className="block text-slate-600">Operador: {sp.enquanto}</span>}
+                  </span>
+                  <b className="shrink-0 text-[14px] tabular-nums text-slate-900">{duracao(d.minParada(p))}</b>
                 </li>
               )
             })}
-          </ol>
+          </ul>
         )}
-        <p className="mt-3 text-[12px] text-slate-500">
-          Tempo parado conta só as horas de turno (sem troca de turno, almoço e janta). Toque numa barra para ver as paradas.
-          O app guarda os últimos {JANELA} dias.
+        <p className="mt-2 text-[12px] text-slate-500">
+          Processo: o do posto da parada; sem posto, a etapa em que a peça estava. Tempo parado conta só as horas de turno. O app guarda os últimos {JANELA} dias.
         </p>
       </section>
     </div>

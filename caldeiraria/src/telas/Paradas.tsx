@@ -57,7 +57,7 @@ export default function Paradas() {
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <h1 className="text-[22px] leading-7 font-extrabold">Paradas</h1>
-          <Link to="/grafico-paradas" className="flex min-h-10 items-center gap-1.5 rounded-xl border border-white/35 bg-white/14 px-3 text-[14px] font-bold">📉 Gráfico</Link>
+          <Link to="/grafico-paradas" className="flex min-h-10 items-center gap-1.5 rounded-xl border border-white/35 bg-white/14 px-3 text-[14px] font-bold">📉 Pareto</Link>
         </div>
         <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-center">
           <div className={`rounded-xl px-1 py-1 ${abertas.length ? 'bg-[#E24B4A]' : 'bg-white/12'}`}>
