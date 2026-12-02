@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { type EstadoPeca, prioridadeDa, proximoDiaUtil, serieDaParada } from '../calculo'
 import { postosDaCelula, useCelulaEscolhida } from '../chao'
 import { FAMILIAS, familiaDasSeries } from '../componentes/GrupoPecas'
@@ -55,7 +55,10 @@ export default function Paradas() {
           <span>Turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} · {dataBR(d.turnoAtual.data)} · <b className="tabular-nums text-white">{hora(d.agora)}</b></span>
           <img src="/assets/komatsu.webp" alt="Komatsu" className="h-2.5 w-auto shrink-0 brightness-0 invert" />
         </div>
-        <h1 className="mt-0.5 text-[22px] leading-7 font-extrabold">Paradas</h1>
+        <div className="mt-0.5 flex items-center justify-between gap-2">
+          <h1 className="text-[22px] leading-7 font-extrabold">Paradas</h1>
+          <Link to="/grafico-paradas" className="flex min-h-10 items-center gap-1.5 rounded-xl border border-white/35 bg-white/14 px-3 text-[14px] font-bold">📉 Gráfico</Link>
+        </div>
         <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-center">
           <div className={`rounded-xl px-1 py-1 ${abertas.length ? 'bg-[#E24B4A]' : 'bg-white/12'}`}>
             <div className="text-[20px] leading-6 font-extrabold tabular-nums">{abertas.length}</div>

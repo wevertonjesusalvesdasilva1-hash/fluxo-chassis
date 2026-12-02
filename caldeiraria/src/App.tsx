@@ -17,6 +17,7 @@ const Cadastros = lazy(() => import('./telas/Cadastros'))
 const Atrasos = lazy(() => import('./telas/Atrasos'))
 const Competicao = lazy(() => import('./telas/Competicao'))
 const Geral = lazy(() => import('./telas/Geral'))
+const GraficoParadas = lazy(() => import('./telas/GraficoParadas'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -38,7 +39,7 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
-  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais'].includes(useLocation().pathname)
+  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/grafico-paradas'].includes(useLocation().pathname)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
   const abertas = d.paradas.filter((p) => !p.fim).length
@@ -136,6 +137,7 @@ export default function App() {
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />
+        <Route path="/grafico-paradas" element={<GraficoParadas />} />
         <Route path="/presenca" element={<Presenca />} />
         <Route path="/painel" element={<Painel />} />
         <Route path="/tripa" element={<Tripa />} />
