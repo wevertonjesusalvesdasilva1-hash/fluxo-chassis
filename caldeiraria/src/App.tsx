@@ -6,6 +6,7 @@ import { useAcesso } from './sessao'
 import Apontar from './telas/Apontar'
 import Presenca from './telas/Presenca'
 import Mais from './telas/Mais'
+import Paradas from './telas/Paradas'
 import Replan from './telas/Replan'
 import TurnoAoVivo from './telas/TurnoAoVivo'
 
@@ -38,7 +39,7 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
-  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/grafico-paradas'].includes(useLocation().pathname)
+  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/painel-paradas'].includes(useLocation().pathname)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
   const abertas = d.paradas.filter((p) => !p.fim).length
@@ -135,8 +136,9 @@ export default function App() {
         <Route path="/geral" element={<Geral />} />
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
-        <Route path="/paradas" element={<PainelParadas />} />
-        <Route path="/grafico-paradas" element={<Navigate to="/paradas" replace />} />
+        <Route path="/paradas" element={<Paradas />} />
+        <Route path="/painel-paradas" element={<SoAdmin><PainelParadas /></SoAdmin>} />
+        <Route path="/grafico-paradas" element={<Navigate to="/painel-paradas" replace />} />
         <Route path="/presenca" element={<Presenca />} />
         <Route path="/painel" element={<Painel />} />
         <Route path="/tripa" element={<Tripa />} />
