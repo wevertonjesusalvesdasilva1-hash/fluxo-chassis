@@ -300,6 +300,8 @@ export interface EstadoPeca {
   entregueEm: string | null // instante da conclusão da última etapa (kuraire)
   proxima: TempoPadrao | null // próxima etapa a fazer
   situacao: Situacao
+  /** Marcada como OK no marco zero (sem apontamento): conta como entregue, mas não como entrega do turno. */
+  marcoZero?: boolean
 }
 
 /** Índice de apontamentos concluídos: serie|celula|peca -> etapa -> apontamento. */
@@ -316,11 +318,14 @@ export function indexarConcluidas(aps: Apontamento[]): Map<string, Map<number, A
 }
 
 /** Peça entregue (kuraire) = última etapa da célula concluída para aquela série. */
-export function estadoDaPeca(p: Peca, concl: Map<string, Map<number, Apontamento>>, hoje: string): EstadoPeca {
+export function estadoDaPeca(p: Peca, concl: Map<string, Map<number, Apontamento>>, hoje: string, marco?: Map<string, string>): EstadoPeca {
   const m = concl.get(p.chave)
   const feitas = new Set<number>(m ? [...m.keys()] : [])
   const ultima = p.etapas[p.etapas.length - 1]
   const entregueEm = m?.get(ultima.etapa)?.em ?? null
+  // marco zero: peça atrasada marcada como OK pelo administrador (só vale se ainda não foi entregue de verdade)
+  const marcoEm = entregueEm ? undefined : marco?.get(p.chave)
+  if (marcoEm) return { peca: p, feitas: new Set(p.etapas.map((e) => e.etapa)), entregueEm: marcoEm, proxima: null, situacao: 'entregue', marcoZero: true }
   const proxima = entregueEm ? null : p.etapas.find((e) => !feitas.has(e.etapa)) ?? null
   let situacao: Situacao
   if (entregueEm) situacao = 'entregue'

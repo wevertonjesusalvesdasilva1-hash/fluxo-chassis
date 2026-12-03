@@ -18,8 +18,8 @@ export default function Tripa() {
   const estados = useMemo(() => {
     if (!foraDaTripa) return d.estados
     const concl = indexarConcluidas(d.apontamentos)
-    return pecasDaTripa(d.series.filter((s) => s.na_tripa === false), d.tempos).map((p) => estadoDaPeca(p, concl, d.hoje)).concat(d.estados)
-  }, [foraDaTripa, d.estados, d.series, d.tempos, d.apontamentos, d.hoje])
+    return pecasDaTripa(d.series.filter((s) => s.na_tripa === false), d.tempos).map((p) => estadoDaPeca(p, concl, d.hoje, d.marco)).concat(d.estados)
+  }, [foraDaTripa, d.estados, d.series, d.tempos, d.apontamentos, d.hoje, d.marco])
 
   const porSerie = useMemo(() => {
     const m = new Map<string, EstadoPeca[]>()
@@ -95,7 +95,7 @@ export default function Tripa() {
                               <Selo classe={situacaoInfo[e.situacao].classe}>
                                 {d.mapaCelulas.get(e.peca.celula_id)?.nome}{e.peca.peca.includes('CABEÇA') ? ' (cabeça)' : ''}
                                 {' · '}
-                                {e.entregueEm ? dataHora(e.entregueEm) : e.situacao === 'andamento' || (e.situacao === 'atrasada' && e.feitas.size) ? `${e.feitas.size}/${e.peca.etapas.length}` : situacaoInfo[e.situacao].rotulo.toLowerCase()}
+                                {e.marcoZero ? 'OK marco zero' : e.entregueEm ? dataHora(e.entregueEm) : e.situacao === 'andamento' || (e.situacao === 'atrasada' && e.feitas.size) ? `${e.feitas.size}/${e.peca.etapas.length}` : situacaoInfo[e.situacao].rotulo.toLowerCase()}
                               </Selo>
                             </button>
                           ))}

@@ -90,6 +90,15 @@ describe('entrega da peça (kuraire)', () => {
   it('passou do line-on sem entregar = atrasada', () => {
     expect(estadoDaPeca(pecas[0], new Map(), '2026-12-02').situacao).toBe('atrasada')
   })
+  it('marco zero: atrasada vira OK sem apontamento; entrega real vence o marco', () => {
+    const marco = new Map([[pecas[0].chave, '2026-12-02T10:00:00Z']])
+    const est = estadoDaPeca(pecas[0], new Map(), '2026-12-02', marco)
+    expect(est.situacao).toBe('entregue')
+    expect(est.marcoZero).toBe(true)
+    expect(est.proxima).toBeNull()
+    const real = estadoDaPeca(pecas[0], indexarConcluidas([ap('B1', 1, 110), ap('B1', 2, 47), ap('B1', 3, 306)]), '2026-12-02', marco)
+    expect(real.marcoZero).toBeUndefined()
+  })
 })
 
 describe('fila do posto', () => {

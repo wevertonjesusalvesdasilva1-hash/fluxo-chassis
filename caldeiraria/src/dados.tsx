@@ -70,6 +70,12 @@ export interface Dados {
   kuraireHistorico: HistoricoKuraire[] | null
   /** Parâmetros do fixador. null = migração 7 não rodada (usa os padrões) */
   kuraireParametros: ParametrosKuraire | null
+  /** Peças marcadas como OK no marco zero. null = migração 9 não rodada */
+  marcoZero: MarcoZero[] | null
+  /** serie|celula|peca -> quando foi marcada no marco zero */
+  marco: Map<string, string>
+  /** Instante do último marco zero (o relógio do atraso das etapas recomeça daqui). null = sem marco */
+  marcoEm: string | null
   estados: EstadoPeca[]
   agora: Date
   hoje: string
@@ -94,7 +100,16 @@ export interface Dados {
   minParada: (p: Parada) => number
 }
 
-export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados' | 'painel' | 'kuraire'
+export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados' | 'painel' | 'kuraire' | 'marco'
+
+export interface MarcoZero {
+  id: string
+  serie: string
+  celula_id: string
+  peca: string
+  line_on: string | null
+  em: string
+}
 
 export interface HistoricoKuraire {
   id: string
@@ -214,6 +229,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     acoesParadas: null as AcaoParada[] | null,
     kuraireHistorico: null as HistoricoKuraire[] | null,
     kuraireParametros: null as ParametrosKuraire | null,
+    marcoZero: null as MarcoZero[] | null,
   }))
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
@@ -320,6 +336,12 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
         novo.kuraireHistorico = h.error ? null : (h.data ?? []).map((x) => ({ ...x, minutos_antes: x.minutos_antes == null ? null : Number(x.minutos_antes), minutos_novos: Number(x.minutos_novos) })) as HistoricoKuraire[]
         novo.kuraireParametros = p.error || !p.data ? null : Object.fromEntries(Object.entries(p.data).map(([k, v]) => [k, Number(v)])) as unknown as ParametrosKuraire
       })())
+    if (tem('marco'))
+      tarefas.push((async () => {
+        // sem a migração 9 a tabela não existe: segue sem marco zero
+        const { data, error } = await sb.from('cal_marco_zero').select('id,serie,celula_id,peca,line_on,em').order('em').limit(5000)
+        novo.marcoZero = error ? null : (data ?? []) as MarcoZero[]
+      })())
     if (tem('presencas'))
       tarefas.push((async () => {
         novo.presencas = await todas<Presenca & { id: string }>((x, y) =>
@@ -344,7 +366,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
 
   // carga inicial
   useEffect(() => {
-    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire'])
+    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire', 'marco'])
   }, [carregar])
 
   // tempo real: qualquer mudança recarrega a tabela (com uma pequena espera para juntar rajadas)
@@ -364,6 +386,7 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas', cal_tempos_informados: 'informados',
       cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
       cal_dias_extras: 'config', cal_metas_paradas: 'painel', cal_acoes_paradas: 'painel', cal_kuraire_historico: 'kuraire', cal_kuraire_parametros: 'kuraire', cal_tempo_padrao: 'tempos',
+      cal_marco_zero: 'marco',
     }
     let canal = sb.channel('caldeiraria')
     for (const tabela of Object.keys(mapa))
@@ -420,11 +443,12 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     }) as ApontamentoRow)
     return extra.length ? [...st.apontamentos, ...extra] : st.apontamentos
   }, [st.apontamentos, fila])
+  const marco = useMemo(() => new Map((st.marcoZero ?? []).map((m) => [`${m.serie}|${m.celula_id}|${m.peca}`, m.em])), [st.marcoZero])
   const estados = useMemo(() => {
     const ativas = st.series.filter((s) => s.na_tripa)
     const concl = indexarConcluidas(apontamentos)
-    return pecasDaTripa(ativas, st.tempos).map((p) => estadoDaPeca(p, concl, hoje))
-  }, [st.series, st.tempos, apontamentos, hoje])
+    return pecasDaTripa(ativas, st.tempos).map((p) => estadoDaPeca(p, concl, hoje, marco))
+  }, [st.series, st.tempos, apontamentos, hoje, marco])
 
   const idxAp = useMemo(() => indexarApontamentos(apontamentos), [apontamentos])
   const mapaCelulas = useMemo(() => new Map(st.celulas.map((c) => [c.id, c])), [st.celulas])
@@ -442,17 +466,19 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     },
     atualizadoEm,
     dadosAntigos: !!st.erro && atualizadoEm > 0,
+    marco,
+    marcoEm: st.marcoZero?.length ? st.marcoZero.reduce((m, x) => (x.em > m ? x.em : m), st.marcoZero[0].em) : null,
     estados,
     agora,
     hoje,
     turnoAtual: turnoDe(agora, st.cfg),
     aoVivo,
-    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire']),
+    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire', 'marco']),
     idxAp,
     mapaCelulas,
     mapaPostos,
     minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),
-  }), [st, apontamentos, fila, avisoFila, atualizadoEm, estados, agora, hoje, aoVivo, carregar, idxAp, mapaCelulas, mapaPostos])
+  }), [st, apontamentos, fila, avisoFila, atualizadoEm, marco, estados, agora, hoje, aoVivo, carregar, idxAp, mapaCelulas, mapaPostos])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

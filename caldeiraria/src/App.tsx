@@ -23,6 +23,7 @@ const Kuraire = lazy(() => import('./telas/Kuraire'))
 const Erros = lazy(() => import('./telas/Erros'))
 const PlacarCelula = lazy(() => import('./telas/PlacarCelula'))
 const Qualidade = lazy(() => import('./telas/Qualidade'))
+const MarcoZero = lazy(() => import('./telas/MarcoZero'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -167,6 +168,7 @@ export default function App() {
         <Route path="/placar-celula" element={<PlacarCelula />} />
         <Route path="/qualidade" element={<Qualidade />} />
         <Route path="/erros" element={<SoAdmin><Erros /></SoAdmin>} />
+        <Route path="/marco-zero" element={<SoAdmin><MarcoZero /></SoAdmin>} />
         <Route path="/painel-paradas" element={<SoAdmin><PainelParadas /></SoAdmin>} />
         <Route path="/grafico-paradas" element={<Navigate to="/painel-paradas" replace />} />
         <Route path="/presenca" element={<Presenca />} />

@@ -8,7 +8,7 @@ import {
   turnoAntes, turnosDaSemana,
 } from '../placarCelula'
 
-// Cores do placar (TV): fundo escuro, verde acima do plano, vermelho suave abaixo.
+// Cores do placar (TV): fundo escuro, verde na meta (a partir da meta de Cadastros, hoje 85%), vermelho suave abaixo.
 const COR = {
   fundo: '#0B1228', verde: '#1E9E4A', vermelho: '#D9534F', komatsu: '#FFC20E',
   verdeClaro: '#E9F6EE', vermelhoClaro: '#FDEDEC', cinzaClaro: '#EEF1F6', texto: '#0F172A', sec: '#475569',
@@ -121,7 +121,7 @@ export default function PlacarCelula() {
         <>
           <div className={`mt-[0.9em] grid gap-[0.9em] ${tv ? '' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}`}
             style={tv ? { gridTemplateColumns: `repeat(${grade.colunas}, minmax(0, 1fr))` } : undefined}>
-            {cartoes.map((c) => <Cartao key={c.id} c={c} anterior={aba === 'anterior'} agora={d.agora} />)}
+            {cartoes.map((c) => <Cartao key={c.id} c={c} anterior={aba === 'anterior'} agora={d.agora} meta={d.cfg.meta} />)}
             {!cartoes.length && <p className="text-white/80">Nenhuma célula de produção cadastrada.</p>}
           </div>
           <div className={`mt-[0.9em] grid gap-[0.6em] ${tv ? 'grid-cols-3' : 'grid-cols-1 md:grid-cols-3'}`}>
@@ -133,7 +133,7 @@ export default function PlacarCelula() {
                   <span className="min-w-0 flex-1 truncate text-[0.8em] text-white/70">
                     {aba === 'atual' && <>hoje {pct(l.doDia)} · </>}{l.rotuloAnt.toLowerCase()} {pct(l.ant)}
                   </span>
-                  <b className="text-[1.5em] tabular-nums" style={{ color: l.atual == null ? '#CBD5E1' : l.atual >= 1 ? '#4ADE80' : '#F19A97' }}>{pct(l.atual)}</b>
+                  <b className="text-[1.5em] tabular-nums" style={{ color: l.atual == null ? '#CBD5E1' : l.atual >= d.cfg.meta ? '#4ADE80' : '#F19A97' }}>{pct(l.atual)}</b>
                 </div>
               )
             })}
@@ -142,8 +142,8 @@ export default function PlacarCelula() {
       )}
 
       <p className="mt-[0.8em] flex flex-wrap items-center gap-x-[1.2em] gap-y-[0.3em] text-[0.8em] text-white/75">
-        <span className="inline-flex items-center gap-[0.4em]"><i className="inline-block h-[0.8em] w-[0.8em] rounded-[0.15em]" style={{ background: COR.verde }} />Acima do plano: 100% ou mais</span>
-        <span className="inline-flex items-center gap-[0.4em]"><i className="inline-block h-[0.8em] w-[0.8em] rounded-[0.15em]" style={{ background: COR.vermelho }} />Abaixo do plano: menos de 100%</span>
+        <span className="inline-flex items-center gap-[0.4em]"><i className="inline-block h-[0.8em] w-[0.8em] rounded-[0.15em]" style={{ background: COR.verde }} />Na meta: {pct(d.cfg.meta)} ou mais</span>
+        <span className="inline-flex items-center gap-[0.4em]"><i className="inline-block h-[0.8em] w-[0.8em] rounded-[0.15em]" style={{ background: COR.vermelho }} />Abaixo da meta: menos de {pct(d.cfg.meta)}</span>
         <span>Performance = feito ÷ plano até agora</span>
       </p>
     </div>
@@ -226,8 +226,8 @@ interface DadosCartao {
   minParadas: number
 }
 
-function Cartao({ c, anterior, agora }: { c: DadosCartao; anterior: boolean; agora: Date }) {
-  const acima = c.perf != null && c.perf >= 1
+function Cartao({ c, anterior, agora, meta }: { c: DadosCartao; anterior: boolean; agora: Date; meta: number }) {
+  const acima = c.perf != null && c.perf >= meta
   const cor = c.perf == null ? '#64748B' : acima ? COR.verde : COR.vermelho
   const fundo = c.perf == null ? COR.cinzaClaro : acima ? COR.verdeClaro : COR.vermelhoClaro
   const minParada = c.parada ? Math.max(0, Math.floor((agora.getTime() - new Date(c.parada.inicio).getTime()) / 60000)) : 0
@@ -241,7 +241,7 @@ function Cartao({ c, anterior, agora }: { c: DadosCartao; anterior: boolean; ago
         </div>
         {c.perf != null && (
           <span className="shrink-0 rounded-[0.35em] px-[0.6em] py-[0.15em] text-[0.7em] font-extrabold tracking-wide whitespace-nowrap text-white" style={{ background: cor }}>
-            {acima ? '▲ ACIMA DO PLANO' : '▼ ABAIXO DO PLANO'}
+            {acima ? '▲ NA META' : '▼ ABAIXO DA META'}
           </span>
         )}
       </div>
@@ -292,7 +292,7 @@ function Semana({ d, m, atual }: {
         const eq = c.equipe_id ? d.equipes.find((e) => e.id === c.equipe_id)?.nome : null
         const vals = turnos.map((t) => ({ t, fp: m.fp(t).get(c.id) })).filter((x) => (x.fp?.plano ?? 0) > 0.005)
         const media = performance(soma(vals.map((x) => x.fp)))
-        const corMedia = media == null ? '#64748B' : media >= 1 ? COR.verde : COR.vermelho
+        const corMedia = media == null ? '#64748B' : media >= d.cfg.meta ? COR.verde : COR.vermelho
         return (
           <article key={c.id} className="rounded-[0.8em] bg-white p-[0.8em]" style={{ color: COR.texto }} aria-label={c.nome}>
             <div className="flex items-baseline justify-between gap-[0.6em]">
@@ -305,7 +305,7 @@ function Semana({ d, m, atual }: {
             <div className="mt-[0.5em] flex flex-wrap gap-[0.35em]">
               {vals.map(({ t, fp }) => {
                 const p = performance(fp)
-                const ok = p != null && p >= 1
+                const ok = p != null && p >= d.cfg.meta
                 return (
                   <span key={`${t.data}${t.turno}`} className="min-w-[4.6em] rounded-[0.4em] px-[0.45em] py-[0.2em] text-center text-white"
                     style={{ background: ok ? COR.verde : COR.vermelho }} title={`${nomeTurno(t)} · ${fmtH(fp!.feito)} de ${fmtH(fp!.plano)}`}>
