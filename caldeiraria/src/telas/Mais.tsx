@@ -1,7 +1,4 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Modal } from '../componentes/ui'
-import { erroTexto, sb } from '../supabase'
 import { TopoAzul } from '../componentes/TopoAzul'
 import { sair, useAcesso } from '../sessao'
 import { useSugestoesKuraire } from './Kuraire'
@@ -12,7 +9,6 @@ interface Item { to: string; icone: string; titulo: string; texto: string; admin
 export default function Mais() {
   const a = useAcesso()
   const sugestoes = useSugestoesKuraire(a.admin)
-  const [trocarSenha, setTrocarSenha] = useState(false)
   const secoes: [string | null, Item[]][] = [
     [null, [
       { to: '/geral', icone: '📋', titulo: 'Geral', texto: 'Todos os componentes: processo atual, entregues e o que falta' },
@@ -70,77 +66,9 @@ export default function Mais() {
           </section>
         )
       })}
-      {a.admin && (
-        <section aria-label="Minha conta">
-          <h2 className="mb-1.5 px-1 text-[13px] font-bold tracking-wide text-slate-600 uppercase">Minha conta</h2>
-          <div className="cartao rounded-2xl">
-            <button onClick={() => setTrocarSenha(true)} className="flex min-h-16 w-full items-center gap-3 px-3 py-2.5 text-left active:bg-slate-50">
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#E8E6FA] text-[22px]" aria-hidden>🔑</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[16px] font-bold text-slate-900">Trocar minha senha</span>
-                <span className="block text-[13px] leading-snug text-slate-600">Digite a senha atual e crie uma senha nova</span>
-              </span>
-              <span className="text-xl text-slate-400" aria-hidden>›</span>
-            </button>
-          </div>
-        </section>
-      )}
-      {trocarSenha && <ModalTrocarSenha aoFechar={() => setTrocarSenha(false)} />}
       <button onClick={sair} className="min-h-14 w-full rounded-2xl border-2 border-atraso/40 bg-white text-[16px] font-bold text-atraso-forte active:bg-[#FEF3F2]">
         Sair ({papel})
       </button>
     </div>
-  )
-}
-
-/** Troca de senha do próprio usuário dentro da Caldeiraria (as regras de senha ficam no banco). */
-function ModalTrocarSenha({ aoFechar }: { aoFechar: () => void }) {
-  const [atual, setAtual] = useState('')
-  const [nova, setNova] = useState('')
-  const [conf, setConf] = useState('')
-  const [ver, setVer] = useState(false)
-  const [salvando, setSalvando] = useState(false)
-  const [erro, setErro] = useState<string | null>(null)
-  const [ok, setOk] = useState(false)
-  const diferentes = conf.length > 0 && nova !== conf
-  const pode = atual.length > 0 && nova.length > 0 && nova === conf && !salvando
-  async function salvar(e: React.FormEvent) {
-    e.preventDefault()
-    if (!pode) return
-    setSalvando(true); setErro(null)
-    const { error } = await sb.rpc('trocar_minha_senha', { p_atual: atual, p_nova: nova })
-    setSalvando(false)
-    if (error) { setErro(erroTexto(error)); return }
-    setOk(true)
-  }
-  if (ok) {
-    return (
-      <Modal titulo="Senha trocada" aoFechar={aoFechar}>
-        <p className="text-[16px] font-bold text-slate-900">Senha trocada ✅</p>
-        <p className="mt-1 text-sm text-slate-600">Use a senha nova no próximo login. Você continua conectado neste aparelho.</p>
-        <button className="btn-pri mt-4 w-full" onClick={aoFechar}>Fechar</button>
-      </Modal>
-    )
-  }
-  const tipo = ver ? 'text' : 'password'
-  return (
-    <Modal titulo="Trocar minha senha" aoFechar={aoFechar}>
-      <form onSubmit={salvar}>
-        <h2 className="text-[18px] font-bold text-slate-900">Trocar minha senha</h2>
-        <label className="rotulo mt-3" htmlFor="ts-atual">Senha atual</label>
-        <input id="ts-atual" className="campo" type={tipo} autoComplete="current-password" value={atual} onChange={(e) => setAtual(e.target.value)} />
-        <label className="rotulo mt-3" htmlFor="ts-nova">Senha nova</label>
-        <input id="ts-nova" className="campo" type={tipo} autoComplete="new-password" value={nova} onChange={(e) => setNova(e.target.value)} />
-        <label className="rotulo mt-3" htmlFor="ts-conf">Repita a senha nova</label>
-        <input id="ts-conf" className="campo" type={tipo} autoComplete="new-password" value={conf} onChange={(e) => setConf(e.target.value)} />
-        {diferentes && <p className="mt-1 text-sm text-atraso-forte">As duas senhas novas não são iguais.</p>}
-        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={ver} onChange={(e) => setVer(e.target.checked)} /> Mostrar senhas
-        </label>
-        {erro && <p className="mt-3 rounded-lg bg-[#FEF3F2] px-3 py-2 text-sm text-atraso-forte" role="alert">{erro}</p>}
-        <button type="submit" className="btn-pri mt-4 w-full" disabled={!pode}>{salvando ? 'Salvando…' : 'Salvar senha nova'}</button>
-        <p className="mt-2 text-xs text-slate-500">A senha nova não pode repetir as 12 últimas nem parecer com seu nome ou e-mail.</p>
-      </form>
-    </Modal>
   )
 }
