@@ -32,6 +32,9 @@ export default function Mais() {
       { to: '/marco-zero', icone: '🏁', titulo: 'Marco zero', texto: 'Marcar todas as peças atrasadas como OK (e desfazer)', admin: true },
       { to: '/erros', icone: '🧯', titulo: 'Registro de erros', texto: 'Falhas de atualização e de envio dos aparelhos', admin: true },
     ]],
+    ['Minha conta', [
+      { to: '/config?aba=conta', icone: '🔑', titulo: 'Trocar minha senha', texto: 'Digite a senha atual e crie uma senha nova', externo: true },
+    ]],
   ]
   const papel = a.papel === 'admin' ? 'Administrador' : a.papel === 'lider' ? 'Líder' : 'Leitura'
   const item = (i: Item) => {
