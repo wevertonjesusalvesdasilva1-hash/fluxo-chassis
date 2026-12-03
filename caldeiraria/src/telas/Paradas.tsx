@@ -8,6 +8,7 @@ import { type ParadaRow, useDados } from '../dados'
 import { useAcesso } from '../sessao'
 
 import { CampoOperador, encerrarParada, GradeMotivos, ICONE_MOTIVO, MOTIVOS, registrarParada, textoOperador } from '../paradas'
+import { AvisoQualidade, contextoDaPeca, ehQualidade, type Preenchido, RegistroQualidade } from '../qualidade'
 export { MOTIVOS }
 
 const nomeFam = (f: string) => (f === 'BULLDOZER' ? 'Bulldozer' : f)
@@ -208,12 +209,15 @@ export function NovaParada({ celulaId, setCelulaId, minhas, todas, postoInicial,
   const [obs, setObs] = useState('')
   const [operador, setOperador] = useState<{ atividade: string | null; detalhe: string }>({ atividade: null, detalhe: '' })
   const [salvando, setSalvando] = useState(false)
+  const [registro, setRegistro] = useState(false)
+  const a = useAcesso()
 
   useEffect(() => {
+    if (registro) return
     const k = (x: KeyboardEvent) => x.key === 'Escape' && aoFechar()
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [aoFechar])
+  }, [aoFechar, registro])
 
   const minhasIds = new Set(minhas.map((c) => c.id))
   const famDe = familiaDasSeries(d.series)
@@ -234,14 +238,24 @@ export function NovaParada({ celulaId, setCelulaId, minhas, todas, postoInicial,
     : ehMaterial && obs.trim().length < 2 ? 'Diga o que falta' : ehMaterial && !operador.atividade ? 'Diga o que o operador vai fazer' : null
 
   function trocarCelula(id: string) { setCelulaId(id); setPostoId(null); setSerieSel(null) }
-  async function registrar() {
+  // motivo Qualidade: antes de gravar a parada, a tela do registro pede foto, tipo e descrição
+  const qualidade = ehQualidade(motivo)
+  const estadoSel = serieSel ? pendentes.find((e) => e.peca.celula_id === celulaId && e.peca.serie === serieSel.serie && e.peca.peca === serieSel.peca) : undefined
+  const postoSel = postos.find((x) => x.id === postoId)
+  const ctxQ = estadoSel ? {
+    ...contextoDaPeca(d, estadoSel, postoSel?.real?.id ?? null, 'parada'),
+    posto_nome: postoSel?.nome ?? null,
+    ...(postoSel ? { operacao: postoSel.etapa, etapa: estadoSel.peca.etapas.find((t) => t.operacao.trim().toUpperCase() === postoSel.etapa.trim().toUpperCase())?.etapa ?? null } : {}),
+  } : null
+  async function registrar(q?: Preenchido) {
     if (falta || !motivo) return
-    const p = postos.find((x) => x.id === postoId)
-    const texto = [p && !p.real ? `Etapa ${p.etapa}` : '', obs.trim()].filter(Boolean).join(' · ') || null
+    const p = postoSel
+    const texto = [p && !p.real ? `Etapa ${p.etapa}` : '', q?.tipo, obs.trim()].filter(Boolean).join(' · ') || null
     setSalvando(true)
     await aoSalvar({
       celula_id: celulaId, posto_id: p?.real?.id ?? null, motivo, obs: texto,
       serie: serieSel?.serie ?? null, peca: serieSel?.peca ?? null, enquanto: textoOperador(operador),
+      qualidade: q && ctxQ ? { p: q, ctx: ctxQ, lider_nome: a.colaborador_nome ?? a.nome } : undefined,
     })
     setSalvando(false)
   }
@@ -334,16 +348,22 @@ export function NovaParada({ celulaId, setCelulaId, minhas, todas, postoInicial,
             </div>
           )}
           {motivo && <CampoOperador obrigatorio={ehMaterial} valor={operador} aoMudar={setOperador} />}
+          {qualidade && ctxQ && <AvisoQualidade />}
         </div>
 
         <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 pt-2 pb-[calc(env(safe-area-inset-bottom)+0.625rem)]">
           {falta && <p className="mb-1.5 text-center text-[13px] font-semibold text-slate-600">{falta}</p>}
           <button className="min-h-14 w-full rounded-xl bg-atraso-forte text-lg font-extrabold text-white active:brightness-90 disabled:opacity-40"
-            disabled={!!falta || salvando} onClick={registrar}>
-            {salvando ? 'Salvando…' : '❚❚ Registrar parada'}
+            disabled={!!falta || salvando} onClick={() => (qualidade && ctxQ ? setRegistro(true) : registrar())}>
+            {salvando ? 'Salvando…' : qualidade && ctxQ ? 'Continuar →' : '❚❚ Registrar parada'}
           </button>
         </div>
       </div>
+      {registro && ctxQ && (
+        <div onClick={(x) => x.stopPropagation()}>
+          <RegistroQualidade ctx={ctxQ} rotuloBotao="❚❚ Registrar parada" aoFechar={() => setRegistro(false)} aoConfirmar={(q) => registrar(q)} />
+        </div>
+      )}
     </div>
   )
 }

@@ -11,6 +11,7 @@ import { primeiroNome } from './placar'
 import { ehDuplicado, ehErroDeRede, guardarNaFila, registrarErro } from './rede'
 import { erroTexto, sb } from './supabase'
 import { MOTIVOS } from './telas/Paradas'
+import { AvisoQualidade, type ContextoQualidade, contextoDaPeca, ehQualidade, type Preenchido, RegistroQualidade, salvarQualidade } from './qualidade'
 
 const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase()
 
@@ -48,6 +49,9 @@ export interface MotivoEscolhido {
   obs: string
 }
 
+/** Registro de qualidade feito antes de concluir (tela de concluir com motivo Qualidade). */
+export interface QualidadeAnexa { p: Preenchido; ctx?: ContextoQualidade }
+
 export interface Pendente {
   id: string
   desfazer?: () => void
@@ -55,6 +59,7 @@ export interface Pendente {
   operacao: string
   reais: number
   padrao: number
+  qualidade?: ContextoQualidade
 }
 
 export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
@@ -63,7 +68,13 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
   const [salvando, setSalvando] = useState<string | null>(null)
   const [perguntar, setPerguntar] = useState<Pendente | null>(null)
 
-  const executar = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido) => {
+  // registro de qualidade ligado ao apontamento (mesmo id); sem sinal, fica no celular junto
+  const gravarQualidade = useCallback(async (e: EstadoPeca, postoId: string | null, apontamentoId: string, q: QualidadeAnexa) => {
+    const r = await salvarQualidade(q.ctx ?? contextoDaPeca(d, e, postoId, 'atraso'), q.p, { lider_nome: a.colaborador_nome ?? a.nome, apontamento_id: apontamentoId })
+    return r === 'enviado' ? ' · qualidade registrada' : r === 'guardado' ? ' · qualidade guardada no celular, aguardando sinal' : null
+  }, [d, a])
+
+  const executar = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido, qual?: QualidadeAnexa) => {
     if (!e.proxima) return
     const agora = new Date()
     const prev = tipo === 'concluida' ? previstoDa(d, e, agora) : null
@@ -86,10 +97,12 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       })
     }
     const rotulo = `${e.peca.serie} · ${e.proxima.operacao}`
-    const paraFila = () => {
+    const paraFila = async () => {
       guardarNaFila({ id, payload, rotulo, guardadoEm: agora.toISOString() })
+      const q = qual ? await gravarQualidade(e, postoId, id, qual) : ''
       setSalvando(null)
-      avisar({ tom: 'ok', texto: `Sem sinal · ${rotulo} guardado no celular, aguardando sinal para enviar` })
+      if (q === null) return avisar({ tom: 'erro', texto: `Sem sinal · ${rotulo} guardado, mas o registro de qualidade não foi salvo. Tente de novo.` })
+      avisar({ tom: 'ok', texto: `Sem sinal · ${rotulo} guardado no celular, aguardando sinal para enviar${qual ? ' (com o registro de qualidade)' : ''}` })
     }
     setSalvando(e.peca.chave)
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return paraFila()
@@ -115,9 +128,15 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       return avisar({ texto: erroTexto(error), tom: 'erro' })
     }
     const data = { id }
+    const textoQ = qual ? await gravarQualidade(e, postoId, id, qual) : ''
+    if (textoQ === null) {
+      setSalvando(null)
+      await d.recarregar(['apontamentos'])
+      return avisar({ tom: 'erro', texto: `Concluído · ${rotulo}, mas o registro de qualidade não foi salvo. Avise o supervisor.` })
+    }
     let atrasou: Pendente | null = null
     if (prev && passou && !motivo) atrasou = {
-      id: data.id, serie: e.peca.serie, operacao: e.proxima.operacao, reais, padrao: prev.padrao,
+      id: data.id, serie: e.peca.serie, operacao: e.proxima.operacao, reais, padrao: prev.padrao, qualidade: contextoDaPeca(d, e, postoId, 'atraso'),
       desfazer: async () => {
         setPerguntar(null)
         const { error: y } = await sb.from('cal_apontamentos').delete().eq('id', data.id)
@@ -133,7 +152,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
     avisar({
       tom: 'ok',
       texto: tipo === 'retrabalho' ? `Retrabalho registrado · ${e.peca.serie}`
-        : `Concluído · ${e.peca.serie} ${e.proxima.operacao}${ultima ? ' · peça entregue' : ''}`,
+        : `Concluído · ${e.peca.serie} ${e.proxima.operacao}${ultima ? ' · peça entregue' : ''}${textoQ}`,
       acao: {
         rotulo: 'Desfazer',
         fazer: async () => {
@@ -144,16 +163,16 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
         },
       },
     })
-  }, [d, a, avisar])
+  }, [d, a, avisar, gravarQualidade])
 
   // Antes de concluir: se há peça de replan mais cedo esperando a mesma operação na célula, pergunta.
-  const [confirmar, setConfirmar] = useState<{ e: EstadoPeca; postoId: string | null; antes: EstadoPeca[]; motivo?: MotivoEscolhido } | null>(null)
-  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido) => {
+  const [confirmar, setConfirmar] = useState<{ e: EstadoPeca; postoId: string | null; antes: EstadoPeca[]; motivo?: MotivoEscolhido; qual?: QualidadeAnexa } | null>(null)
+  const concluir = useCallback(async (e: EstadoPeca, postoId: string | null = null, tipo: 'concluida' | 'retrabalho' = 'concluida', obs?: string, motivo?: MotivoEscolhido, qual?: QualidadeAnexa) => {
     if (tipo === 'concluida') {
       const antes = furaFila(e, d.estados, d.hoje, proximoDiaUtil(d.hoje, d.cfg))
-      if (antes.length) return setConfirmar({ e, postoId, antes, motivo })
+      if (antes.length) return setConfirmar({ e, postoId, antes, motivo, qual })
     }
-    return executar(e, postoId, tipo, obs, motivo)
+    return executar(e, postoId, tipo, obs, motivo, qual)
   }, [d, executar])
 
   const modalConfirmar = confirmar ? (
@@ -172,7 +191,7 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
       </ul>
       <div className="mt-4 grid gap-2">
         <button className="btn-pri" onClick={() => setConfirmar(null)}>Voltar e fazer a do replan antes</button>
-        <button className="btn-sec text-vermelho" onClick={() => { const c = confirmar; setConfirmar(null); executar(c.e, c.postoId, 'concluida', undefined, c.motivo) }}>
+        <button className="btn-sec text-vermelho" onClick={() => { const c = confirmar; setConfirmar(null); executar(c.e, c.postoId, 'concluida', undefined, c.motivo, c.qual) }}>
           Concluir a {confirmar.e.peca.serie} mesmo assim
         </button>
       </div>
@@ -181,21 +200,34 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
 
   const modal = perguntar ? (
     <MotivoAtraso p={perguntar} aoFechar={() => setPerguntar(null)}
-      aoSalvar={async (motivo, obs) => {
+      aoSalvar={async (motivo, obs, q) => {
         const { error } = await sb.from('cal_apontamentos').update({ motivo_atraso: motivo, obs_atraso: obs || null }).eq('id', perguntar.id)
-        if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
+        if (error) { avisar({ texto: erroTexto(error), tom: 'erro' }); return false }
+        let extra = ''
+        if (q && perguntar.qualidade) {
+          const r = await salvarQualidade(perguntar.qualidade, q, { lider_nome: a.colaborador_nome ?? a.nome, apontamento_id: perguntar.id })
+          if (r !== 'enviado' && r !== 'guardado') { avisar({ texto: `Motivo registrado, mas o registro de qualidade não foi salvo: ${r}`, tom: 'erro' }); return false }
+          extra = r === 'enviado' ? ' · qualidade registrada' : ' · qualidade guardada no celular, aguardando sinal'
+        }
         setPerguntar(null)
         await d.recarregar(['apontamentos'])
-        avisar({ texto: 'Motivo do atraso registrado', tom: 'ok' })
+        avisar({ texto: `Motivo do atraso registrado${extra}`, tom: 'ok' })
+        return true
       }} />
   ) : null
 
   return { concluir, salvando, modal: <>{modalConfirmar}{modal}</> }
 }
 
-export function MotivoAtraso({ p, aoFechar, aoSalvar }: { p: Pendente; aoFechar: () => void; aoSalvar: (m: string, obs: string) => void }) {
+export function MotivoAtraso({ p, aoFechar, aoSalvar }: { p: Pendente; aoFechar: () => void; aoSalvar: (m: string, obs: string, q?: Preenchido) => Promise<boolean | void> | void }) {
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
+  const [registro, setRegistro] = useState(false)
+  const qual = ehQualidade(motivo) && !!p.qualidade
+  if (registro && p.qualidade) return (
+    <RegistroQualidade ctx={p.qualidade} rotuloBotao="✓ Registrar" aoFechar={() => setRegistro(false)}
+      aoConfirmar={async (q) => { await aoSalvar(motivo!, [q.tipo, obs.trim()].filter(Boolean).join(' · '), q) }} />
+  )
   return (
     <Modal titulo="Por que atrasou?" aoFechar={aoFechar}>
       <p className="rounded-xl bg-red-50 px-3 py-2 text-[15px] text-vermelho">
@@ -209,9 +241,12 @@ export function MotivoAtraso({ p, aoFechar, aoSalvar }: { p: Pendente; aoFechar:
       <label className="rotulo mt-4" htmlFor="obs-atraso">Observação (opcional)</label>
       <input id="obs-atraso" className="campo" value={obs} onChange={(e) => setObs(e.target.value)} maxLength={300}
         placeholder={motivo === 'Falta de material' ? 'Qual material?' : ''} />
+      {qual && <div className="mt-3"><AvisoQualidade /></div>}
       <div className="mt-4 grid grid-cols-[1fr_2fr] gap-2">
         <button className="btn-sec" onClick={aoFechar}>Depois</button>
-        <button className="btn-pri" disabled={!motivo} onClick={() => aoSalvar(motivo!, obs.trim())}>Registrar motivo</button>
+        {qual
+          ? <button className="btn-pri" onClick={() => setRegistro(true)}>Continuar →</button>
+          : <button className="btn-pri" disabled={!motivo} onClick={() => aoSalvar(motivo!, obs.trim())}>Registrar motivo</button>}
       </div>
       {p.desfazer && (
         <button className="mt-3 w-full text-center text-sm text-slate-500 underline underline-offset-2" onClick={p.desfazer}>

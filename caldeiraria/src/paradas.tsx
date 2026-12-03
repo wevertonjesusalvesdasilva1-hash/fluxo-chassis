@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { type EstadoPeca, obsComOperador, obsComSerie } from './calculo'
 import { Modal } from './componentes/ui'
+import { AvisoQualidade, type ContextoQualidade, ehQualidade, type Preenchido, RegistroQualidade, salvarQualidade } from './qualidade'
+import { registrarErro } from './rede'
 import { erroTexto, sb } from './supabase'
 
 export const MOTIVOS = [
@@ -51,8 +53,11 @@ export async function registrarParada(p: {
   serie: string | null
   peca: string | null
   enquanto?: string | null
+  /** motivo Qualidade: registro com foto ligado a esta parada (o tempo parado fica ligado) */
+  qualidade?: { p: Preenchido; ctx: ContextoQualidade; lider_nome: string | null }
 }): Promise<string | null> {
-  const base = { celula_id: p.celula_id, posto_id: p.posto_id, motivo: p.motivo }
+  const id = crypto.randomUUID()
+  const base = { id, celula_id: p.celula_id, posto_id: p.posto_id, motivo: p.motivo }
   const extras: Record<string, string | null> = {}
   if (p.serie) { extras.serie = p.serie; extras.peca = p.peca }
   if (p.enquanto) extras.enquanto = p.enquanto
@@ -61,7 +66,13 @@ export async function registrarParada(p: {
     const obs = obsComOperador(p.serie ? obsComSerie(p.serie, p.peca, p.obs) : p.obs, p.enquanto ?? null)
     ;({ error } = await sb.from('cal_paradas').insert({ ...base, obs }))
   }
-  return error ? erroTexto(error) : null
+  if (error) return erroTexto(error)
+  if (p.qualidade) {
+    // a parada já está gravada: se o registro falhar, fica no log (sem sinal ele espera no celular)
+    const r = await salvarQualidade(p.qualidade.ctx, p.qualidade.p, { lider_nome: p.qualidade.lider_nome, parada_id: id })
+    if (r !== 'enviado' && r !== 'guardado') registrarErro('qualidade-parada', r)
+  }
+  return null
 }
 
 /** Escolha do que o operador vai fazer + detalhe. Devolve o texto pronto (ou '' se nada escolhido). */
@@ -99,10 +110,11 @@ export async function encerrarParada(id: string): Promise<string | null> {
 }
 
 /** Janela para parar a peça direto do cartão: motivo + o que falta. */
-export function PararPeca({ e, aoFechar, aoSalvar }: {
+export function PararPeca({ e, ctxQualidade, aoFechar, aoSalvar }: {
   e: EstadoPeca
+  ctxQualidade?: ContextoQualidade
   aoFechar: () => void
-  aoSalvar: (motivo: string, obs: string, enquanto: string | null) => Promise<void>
+  aoSalvar: (motivo: string, obs: string, enquanto: string | null, q?: Preenchido) => Promise<void>
 }) {
   const [motivo, setMotivo] = useState<string | null>(null)
   const [obs, setObs] = useState('')
@@ -110,6 +122,12 @@ export function PararPeca({ e, aoFechar, aoSalvar }: {
   const [salvando, setSalvando] = useState(false)
   const material = motivo === 'Falta de material'
   const pode = !!motivo && (!material || (obs.trim().length > 1 && !!operador.atividade))
+  const qualidade = ehQualidade(motivo) && !!ctxQualidade
+  const [registro, setRegistro] = useState(false)
+  if (registro && ctxQualidade) return (
+    <RegistroQualidade ctx={ctxQualidade} rotuloBotao="❚❚ Registrar parada" aoFechar={() => setRegistro(false)}
+      aoConfirmar={async (q) => { await aoSalvar(motivo!, [q.tipo, obs.trim()].filter(Boolean).join(' · '), textoOperador(operador), q) }} />
+  )
   return (
     <Modal titulo={`Parar ${e.peca.serie}`} aoFechar={aoFechar}>
       <p className="mb-3 text-[15px] text-slate-600">{e.peca.modelo} · {e.peca.peca}{e.proxima ? ` · em ${e.proxima.operacao}` : ''}</p>
@@ -119,9 +137,13 @@ export function PararPeca({ e, aoFechar, aoSalvar }: {
         placeholder={material ? 'Ex.: Scase, chapa 12,7, kit de fixação' : ''} />
       {material && obs.trim().length < 2 && <p className="mt-1 text-sm text-ambar">Diga o que falta.</p>}
       {motivo && <div className="mt-4"><CampoOperador obrigatorio={material} valor={operador} aoMudar={setOperador} /></div>}
+      {qualidade && <div className="mt-3"><AvisoQualidade /></div>}
       <button className="btn-alerta mt-4 w-full text-base" disabled={!pode || salvando}
-        onClick={async () => { setSalvando(true); await aoSalvar(motivo!, obs.trim(), textoOperador(operador)); setSalvando(false) }}>
-        {salvando ? 'Salvando…' : '⏸ Registrar parada'}
+        onClick={async () => {
+          if (qualidade) return setRegistro(true)
+          setSalvando(true); await aoSalvar(motivo!, obs.trim(), textoOperador(operador)); setSalvando(false)
+        }}>
+        {salvando ? 'Salvando…' : qualidade ? 'Continuar →' : '⏸ Registrar parada'}
       </button>
     </Modal>
   )

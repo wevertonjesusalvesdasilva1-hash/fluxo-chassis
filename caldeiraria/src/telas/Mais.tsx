@@ -15,6 +15,7 @@ export default function Mais() {
       { to: '/atrasos', icone: '⏱', titulo: 'Atrasos', texto: 'Por série e por motivo, com falta de material por célula' },
       { to: '/tripa', icone: '🗂️', titulo: 'Tripa', texto: 'Todas as séries e a situação de cada peça' },
       { to: '/apontar', icone: '✅', titulo: 'Apontar por posto', texto: 'Escolher o posto e a próxima peça da fila' },
+      { to: '/qualidade', icone: '🔍', titulo: 'Qualidade', texto: a.admin ? 'Registros com foto: abertos, com a qualidade e resolvidos' : 'Registros de qualidade com foto da sua equipe' },
       { to: '/turno', icone: '🏭', titulo: 'Turno ao vivo', texto: 'Postos produzindo, parados ou sem operador' },
     ]],
     ['Indicadores', [

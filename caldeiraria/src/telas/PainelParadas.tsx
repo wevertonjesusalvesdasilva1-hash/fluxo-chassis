@@ -8,6 +8,7 @@ import { primeiroNome } from '../placar'
 import { useAcesso } from '../sessao'
 import { erroTexto, sb } from '../supabase'
 import { NovaParada } from './Paradas'
+import { ehQualidade, useQualidade } from '../qualidade'
 
 // Painel de paradas (tema escuro): quanto parou, por quê, onde, quando, qual equipe, o que está parado agora
 // e as ações. Só usa as paradas que os líderes já apontam no app.
@@ -383,6 +384,7 @@ export default function PainelParadas() {
                   </li>
                 ))}
               </ol>
+              {ehQualidade(motivo) && <PorTipoDefeito lista={paradasF} />}
               {motivo && <ListaParadas titulo={`Paradas · ${motivo}`} lista={paradasF} postoNome={(p) => postoNome(postoChave(p))} lider={liderDa} />}
             </>
           )}
@@ -680,5 +682,39 @@ function EditarAcao({ acao, processo, aoFechar, aoSalvar, avisar }: {
         {acao && <button className="btn-perigo w-full" onClick={apagar}>Apagar ação</button>}
       </div>
     </Modal>
+  )
+}
+
+/** Motivo Qualidade aberto por tipo de defeito (do registro de qualidade ligado à parada). */
+function PorTipoDefeito({ lista }: { lista: ParadaRow[] }) {
+  const d = useDados()
+  const q = useQualidade()
+  const tipoDa = new Map((q.registros ?? []).filter((r) => r.parada_id).map((r) => [r.parada_id!, r.tipo]))
+  const m = new Map<string, { min: number; n: number }>()
+  for (const p of lista) {
+    const k = tipoDa.get(p.id) ?? 'Sem registro com foto'
+    const x = m.get(k) ?? { min: 0, n: 0 }
+    x.min += d.minParada(p); x.n += 1; m.set(k, x)
+  }
+  const linhas = [...m.entries()].sort((a, b) => b[1].min - a[1].min || b[1].n - a[1].n)
+  const tot = linhas.reduce((s, [, x]) => s + x.min, 0) || 1
+  if (!linhas.length) return null
+  return (
+    <div className="mt-3 rounded-xl p-3" style={{ background: 'rgba(255,194,14,0.06)', border: `1px solid ${C.borda}` }} aria-label="Qualidade por tipo de defeito">
+      <div className="mb-1.5 text-[14px] font-bold" style={{ color: C.amarelo }}>🔍 Qualidade por tipo de defeito</div>
+      <ol className="space-y-1.5">
+        {linhas.map(([k, x]) => (
+          <li key={k}>
+            <div className="flex items-baseline justify-between gap-2 text-[14px]">
+              <span className="min-w-0 font-semibold break-words" style={k.startsWith('Sem registro') ? { color: C.sec } : undefined}>{k}</span>
+              <span className="shrink-0 tabular-nums"><b>{h1(x.min)}</b><span style={{ color: C.sec }}> · {pct1(x.min / tot)} · {x.n} parada{x.n === 1 ? '' : 's'}</span></span>
+            </div>
+            <div className="mt-1 h-2.5 overflow-hidden rounded-r-md" style={{ background: 'rgba(51,69,111,0.35)' }}>
+              <div className="h-full rounded-r-md" style={{ width: `${Math.max(1.5, (x.min / (linhas[0][1].min || 1)) * 100)}%`, background: k.startsWith('Sem registro') ? C.apagado : C.dado }} />
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
