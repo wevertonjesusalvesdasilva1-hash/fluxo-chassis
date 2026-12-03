@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ehDiaUtil, type EstadoPeca, minutosProdutivos, type Parada, prioridadeDa, proximoDiaUtil, resumir, serieDaParada, somarDias, type TempoPadrao,
+  ehDiaUtil, type EstadoPeca, type Parada, prioridadeDa, proximoDiaUtil, serieDaParada, somarDias, type TempoPadrao,
 } from '../calculo'
 import { DesfazerOk } from '../componentes/DesfazerOk'
 import { FAMILIAS, familiaDasSeries } from '../componentes/GrupoPecas'
@@ -11,6 +11,7 @@ import { type Dados, useDados } from '../dados'
 import { encerrarParada, ICONE_MOTIVO, MOTIVOS, PararPeca, registrarParada } from '../paradas'
 import { useAcesso } from '../sessao'
 import { InformarTempo, TextoComparacao } from '../tempoInformado'
+import { feitoPlanoDoTurno } from '../placarCelula'
 
 // Tela do turno do contra-mestre (v5/v6): topo azul de 2 linhas (célula como botão + data do line-on),
 // linha de status, chips de lista, cartões com a barra de etapas e a tela de concluir sem rolar.
@@ -155,20 +156,11 @@ export default function Replan() {
   // números do turno (mesmo cálculo do "Turno ao vivo" / ranking ao vivo)
   const numeros = useMemo(() => {
     const { turno, data } = d.turnoAtual
-    const r = resumir({
-      periodo: { de: data, ate: data, turno }, agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes,
-      colaboradores: d.colaboradores, presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos, paradas: d.paradas, estados: d.estados,
-    })
-    const vd = d.cfg.virada_dia.slice(0, 5), vn = d.cfg.virada_noite.slice(0, 5)
-    const ini = new Date(`${data}T${turno === 'DIA' ? vd : vn}:00-03:00`)
-    const fim = new Date(`${turno === 'DIA' ? data : somarDias(data, 1)}T${turno === 'DIA' ? vn : vd}:00-03:00`)
     let plano = 0, feito = 0
-    for (const c of r.celulas) {
-      if (cel && c.id !== cel) continue
-      const total = minutosProdutivos(ini, fim, d.cfg, c.id, true)
-      const decorrido = minutosProdutivos(ini, d.agora < fim ? d.agora : fim, d.cfg, c.id, true)
-      plano += c.horasDisponiveis * d.cfg.meta * (total > 0 ? decorrido / total : 0)
-      feito += c.horasPadrao
+    for (const [id, c] of feitoPlanoDoTurno(d, data, turno)) {
+      if (cel && id !== cel) continue
+      plano += c.plano
+      feito += c.feito
     }
     return { plano, feito }
   }, [d.turnoAtual.data, d.turnoAtual.turno, minuto, d.cfg, d.celulas, d.equipes, d.colaboradores, d.presencas, d.postos, d.apontamentos, d.paradas, d.estados, cel]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -18,6 +18,7 @@ export default function Mais() {
       { to: '/turno', icone: '🏭', titulo: 'Turno ao vivo', texto: 'Postos produzindo, parados ou sem operador' },
     ]],
     ['Indicadores', [
+      { to: '/placar-celula', icone: '📺', titulo: 'Placar da Célula', texto: 'Performance de cada célula no turno, para a TV da área (modo TV)' },
       { to: '/kuraire', icone: '⏲️', titulo: 'Kuraire', texto: a.admin ? 'Kuraire entregue × plano, diferença de tempo padrão e histórico' : 'Kuraire entregue × plano da sua equipe', contador: sugestoes },
       { to: '/painel-paradas', icone: '📉', titulo: 'Painel de paradas', texto: 'Pareto dos motivos, abertas, mapa do mês, equipes, postos, evolução e ações', admin: true },
       { to: '/painel', icone: '📊', titulo: 'Painel', texto: 'Performance e atendimento por equipe e célula' },
