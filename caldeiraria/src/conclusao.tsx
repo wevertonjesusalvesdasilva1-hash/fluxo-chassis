@@ -7,6 +7,8 @@ import {
 import { dataBR, dataHora, duracao, hora, Modal, useAviso } from './componentes/ui'
 import { type Dados, useDados } from './dados'
 import { useAcesso } from './sessao'
+import { primeiroNome } from './placar'
+import { ehDuplicado, ehErroDeRede, guardarNaFila, registrarErro } from './rede'
 import { erroTexto, sb } from './supabase'
 import { MOTIVOS } from './telas/Paradas'
 
@@ -65,36 +67,63 @@ export function useConcluir(avisar: ReturnType<typeof useAviso>['avisar']) {
     if (!e.proxima) return
     const agora = new Date()
     const prev = tipo === 'concluida' ? previstoDa(d, e, agora) : null
-    setSalvando(e.peca.chave)
-    const { data, error } = await sb.from('cal_apontamentos').insert({
-      serie: e.peca.serie, celula_id: e.peca.celula_id, peca: e.peca.peca, etapa: e.proxima.etapa,
+    // tudo num envio só (com o horário do toque): se não houver sinal, vai para a fila e sobe depois sem duplicar
+    const id = crypto.randomUUID()
+    const payload: Record<string, unknown> = {
+      id, em: agora.toISOString(), serie: e.peca.serie, celula_id: e.peca.celula_id, peca: e.peca.peca, etapa: e.proxima.etapa,
       posto_id: postoId, tipo, contra_mestre: a.colaborador_nome ?? a.nome, obs: obs || null,
-    }).select('id').single()
-    if (error) {
-      setSalvando(null)
-      return avisar({ texto: erroTexto(error), tom: 'erro' })
     }
-    let atrasou: Pendente | null = null
+    let passou = false, reais = 0
     if (prev) {
       const temNoite = d.colaboradores.some((c) => c.ativo && c.turno === 'NOITE' && c.celula_id === e.peca.celula_id)
-      const reais = Math.round(minutosProdutivos(prev.inicio, agora, d.cfg, e.peca.celula_id, temNoite) * 10) / 10
+      reais = Math.round(minutosProdutivos(prev.inicio, agora, d.cfg, e.peca.celula_id, temNoite) * 10) / 10
       const atraso = reais - prev.padrao
-      const passou = atraso > toleranciaAtraso(prev.padrao)
-      // colunas da migração 2; se ainda não foi rodada, o apontamento já está salvo e só não guarda o atraso
-      const { error: x } = await sb.from('cal_apontamentos').update({
+      passou = atraso > toleranciaAtraso(prev.padrao)
+      Object.assign(payload, {
         inicio_em: prev.inicio.toISOString(), previsto_em: prev.previsto.toISOString(),
         minutos_reais: reais, minutos_atraso: passou ? Math.round(atraso * 10) / 10 : null,
         ...(passou && motivo ? { motivo_atraso: motivo.motivo, obs_atraso: motivo.obs || null } : {}),
-      }).eq('id', data.id)
-      if (!x && passou && !motivo) atrasou = {
-        id: data.id, serie: e.peca.serie, operacao: e.proxima.operacao, reais, padrao: prev.padrao,
-        desfazer: async () => {
-          setPerguntar(null)
-          const { error: y } = await sb.from('cal_apontamentos').delete().eq('id', data.id)
-          if (y) avisar({ texto: erroTexto(y), tom: 'erro' })
-          await d.recarregar(['apontamentos'])
-        },
-      }
+      })
+    }
+    const rotulo = `${e.peca.serie} · ${e.proxima.operacao}`
+    const paraFila = () => {
+      guardarNaFila({ id, payload, rotulo, guardadoEm: agora.toISOString() })
+      setSalvando(null)
+      avisar({ tom: 'ok', texto: `Sem sinal · ${rotulo} guardado no celular, aguardando sinal para enviar` })
+    }
+    setSalvando(e.peca.chave)
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return paraFila()
+    let { error } = await sb.from('cal_apontamentos').insert(payload)
+    if (error && !ehErroDeRede(error) && !ehDuplicado(error) && /inicio_em|previsto_em|minutos_reais|minutos_atraso|motivo_atraso|obs_atraso|column/i.test(error.message)) {
+      // sem a migração 2: grava só o apontamento
+      const base = Object.fromEntries(Object.entries(payload).filter(([k]) => !/inicio_em|previsto_em|minutos_reais|minutos_atraso|motivo_atraso|obs_atraso/.test(k)))
+      ;({ error } = await sb.from('cal_apontamentos').insert(base))
+      passou = false
+    }
+    if (error && ehErroDeRede(error)) return paraFila()
+    if (error && ehDuplicado(error)) {
+      // outro líder concluiu antes: mostra quem e quando
+      const { data: ja } = await sb.from('cal_apontamentos').select('contra_mestre,em').eq('serie', e.peca.serie).eq('celula_id', e.peca.celula_id)
+        .eq('peca', e.peca.peca).eq('etapa', e.proxima.etapa).eq('tipo', 'concluida').maybeSingle()
+      setSalvando(null)
+      await d.recarregar(['apontamentos'])
+      return avisar({ tom: 'erro', texto: ja ? `Já concluída por ${ja.contra_mestre ? primeiroNome(ja.contra_mestre) : 'outro líder'} às ${hora(ja.em)}` : 'Essa etapa já foi concluída por outro líder.' })
+    }
+    if (error) {
+      setSalvando(null)
+      registrarErro('concluir', `${rotulo}: ${error.message}`)
+      return avisar({ texto: erroTexto(error), tom: 'erro' })
+    }
+    const data = { id }
+    let atrasou: Pendente | null = null
+    if (prev && passou && !motivo) atrasou = {
+      id: data.id, serie: e.peca.serie, operacao: e.proxima.operacao, reais, padrao: prev.padrao,
+      desfazer: async () => {
+        setPerguntar(null)
+        const { error: y } = await sb.from('cal_apontamentos').delete().eq('id', data.id)
+        if (y) avisar({ texto: erroTexto(y), tom: 'erro' })
+        await d.recarregar(['apontamentos'])
+      },
     }
     setSalvando(null)
     const ultima = e.peca.etapas[e.peca.etapas.length - 1].etapa === e.proxima.etapa

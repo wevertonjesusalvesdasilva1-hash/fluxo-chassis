@@ -18,6 +18,8 @@ const Atrasos = lazy(() => import('./telas/Atrasos'))
 const Competicao = lazy(() => import('./telas/Competicao'))
 const Geral = lazy(() => import('./telas/Geral'))
 const PainelParadas = lazy(() => import('./telas/PainelParadas'))
+const Kuraire = lazy(() => import('./telas/Kuraire'))
+const Erros = lazy(() => import('./telas/Erros'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -39,7 +41,7 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
-  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/painel-paradas'].includes(useLocation().pathname)
+  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/painel-paradas', '/kuraire', '/erros'].includes(useLocation().pathname)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
   const abertas = d.paradas.filter((p) => !p.fim).length
@@ -88,13 +90,27 @@ function Layout({ children }: { children: ReactNode }) {
           <span className="ml-auto">{status}</span>
         </div>
       </header>
-      {d.erro && (
-        <div className="mx-auto mt-3 max-w-5xl px-4 lg:max-w-6xl">
-          <p className="rounded-xl border border-vermelho/30 bg-red-50 px-4 py-3 text-sm text-vermelho">
-            Não foi possível carregar os dados: {d.erro}
-          </p>
-        </div>
-      )}
+      {/* avisos de rede: não bloqueiam a tela */}
+      <div className="fixed inset-x-0 top-0 z-40 space-y-1 px-2 pt-[calc(env(safe-area-inset-top)+0.25rem)] lg:left-auto lg:w-[420px]" aria-live="polite">
+        {d.erro && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-atraso-forte px-3 py-2 text-[14px] text-white shadow-lg">
+            <span className="min-w-0">Não foi possível atualizar{d.dadosAntigos ? ' · mostrando os últimos dados' : ''}</span>
+            <button className="min-h-10 shrink-0 rounded-lg bg-white/20 px-3 font-bold" onClick={() => d.recarregar()}>Tentar de novo</button>
+          </div>
+        )}
+        {d.fila.length > 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-komatsu px-3 py-2 text-[14px] text-slate-900 shadow-lg">
+            <span className="min-w-0">⏳ <b>{d.fila.length}</b> apontamento{d.fila.length > 1 ? 's' : ''} aguardando sinal</span>
+            <button className="min-h-10 shrink-0 rounded-lg bg-white/60 px-3 font-bold" onClick={() => d.enviarFila()}>Enviar agora</button>
+          </div>
+        )}
+        {d.avisoFila.length > 0 && (
+          <div className="flex items-start justify-between gap-2 rounded-xl bg-white px-3 py-2 text-[14px] text-slate-900 shadow-lg ring-1 ring-slate-200">
+            <span className="min-w-0">{d.avisoFila.map((x) => <span key={x} className="block">⚠ {x}</span>)}</span>
+            <button className="min-h-10 shrink-0 rounded-lg px-2 font-bold text-marinho" onClick={d.limparAvisoFila}>OK</button>
+          </div>
+        )}
+      </div>
       <main className="mx-auto max-w-5xl px-4 pt-5 lg:max-w-6xl">
         {d.carregado ? <Suspense fallback={<p className="text-slate-500">Carregando…</p>}>{children}</Suspense> : <p className="text-slate-500">Carregando…</p>}
       </main>
@@ -137,6 +153,8 @@ export default function App() {
         <Route path="/turno" element={<TurnoAoVivo />} />
         <Route path="/apontar" element={<Apontar />} />
         <Route path="/paradas" element={<Paradas />} />
+        <Route path="/kuraire" element={<Kuraire />} />
+        <Route path="/erros" element={<SoAdmin><Erros /></SoAdmin>} />
         <Route path="/painel-paradas" element={<SoAdmin><PainelParadas /></SoAdmin>} />
         <Route path="/grafico-paradas" element={<Navigate to="/painel-paradas" replace />} />
         <Route path="/presenca" element={<Presenca />} />

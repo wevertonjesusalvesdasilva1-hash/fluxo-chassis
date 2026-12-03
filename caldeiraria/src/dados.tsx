@@ -4,6 +4,8 @@ import {
   type Posto, type Presenca, type Serie, type TempoPadrao,
   celulaTemNoite, estadoDaPeca, indexarApontamentos, indexarConcluidas, type IndiceApontamentos, minutosParados, partesLocais, pecasDaTripa, somarDias, turnoDe,
 } from './calculo'
+import type { ParametrosKuraire } from './kuraire'
+import { enviarFila, type ItemFila, lerFila, ouvirFila, registrarErro } from './rede'
 import { sb, todas } from './supabase'
 
 export interface CelulaRow extends Celula {
@@ -30,6 +32,8 @@ export interface ParadaRow extends Parada {
   created_by: string | null
 }
 export interface ApontamentoRow extends Apontamento {
+  contra_mestre?: string | null
+  pendente?: boolean // guardado no celular, aguardando sinal
   inicio_em?: string | null
   previsto_em?: string | null
   minutos_reais?: number | null
@@ -62,11 +66,25 @@ export interface Dados {
   metasParadas: MetaParada[] | null
   /** Principais ações contra paradas. null = migração 6 não rodada */
   acoesParadas: AcaoParada[] | null
+  /** Histórico do kuraire (vigência de cada valor). null = migração 7 não rodada */
+  kuraireHistorico: HistoricoKuraire[] | null
+  /** Parâmetros do fixador. null = migração 7 não rodada (usa os padrões) */
+  kuraireParametros: ParametrosKuraire | null
   estados: EstadoPeca[]
   agora: Date
   hoje: string
   turnoAtual: { turno: 'DIA' | 'NOITE'; data: string }
   aoVivo: boolean
+  /** Apontamentos guardados no celular sem sinal (sobem sozinhos). */
+  fila: ItemFila[]
+  /** Itens da fila que não puderam subir (outro líder concluiu antes, regra do banco). */
+  avisoFila: string[]
+  limparAvisoFila: () => void
+  enviarFila: () => Promise<void>
+  /** Hora (ms) da última atualização completa sem erro. */
+  atualizadoEm: number
+  /** Tem dados na tela, mas a última atualização falhou. */
+  dadosAntigos: boolean
   recarregar: (quais?: Tabela[]) => Promise<void>
   mapaCelulas: Map<string, CelulaRow>
   mapaPostos: Map<string, PostoRow>
@@ -76,7 +94,23 @@ export interface Dados {
   minParada: (p: Parada) => number
 }
 
-export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados' | 'painel'
+export type Tabela = 'config' | 'cadastros' | 'tempos' | 'series' | 'apontamentos' | 'paradas' | 'presencas' | 'informados' | 'painel' | 'kuraire'
+
+export interface HistoricoKuraire {
+  id: string
+  tempo_padrao_id: string | null
+  modelo: string
+  celula_id: string | null
+  peca: string
+  etapa: number
+  operacao: string | null
+  minutos_antes: number | null
+  minutos_novos: number
+  vigente_desde: string
+  motivo: string
+  n_apontamentos: number | null
+  created_by: string | null
+}
 
 export interface MetaParada {
   processo: string
@@ -175,9 +209,14 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     temposInformados: [] as TempoInformado[] | null,
     metasParadas: null as MetaParada[] | null,
     acoesParadas: null as AcaoParada[] | null,
+    kuraireHistorico: null as HistoricoKuraire[] | null,
+    kuraireParametros: null as ParametrosKuraire | null,
   }))
   const [agora, setAgora] = useState(() => new Date())
   const [aoVivo, setAoVivo] = useState(false)
+  const [atualizadoEm, setAtualizadoEm] = useState(0)
+  const [fila, setFila] = useState<ItemFila[]>(() => lerFila())
+  const [avisoFila, setAvisoFila] = useState<string[]>([])
   const desde = useMemo(() => somarDias(partesLocais(new Date()).data, -JANELA_DIAS), [])
 
   const carregar = useCallback(async (quais: Tabela[]) => {
@@ -268,30 +307,41 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
         }))
         novo.acoesParadas = ac.error ? null : (ac.data ?? []) as AcaoParada[]
       })())
+    if (tem('kuraire'))
+      tarefas.push((async () => {
+        // sem a migração 7: segue com os parâmetros padrão e sem histórico
+        const [h, p] = await Promise.all([
+          sb.from('cal_kuraire_historico').select('*').order('vigente_desde', { ascending: false }).limit(1000),
+          sb.from('cal_kuraire_parametros').select('min_validos,tolerancia,mesmo_lado,dias,faixa_min,faixa_max').maybeSingle(),
+        ])
+        novo.kuraireHistorico = h.error ? null : (h.data ?? []).map((x) => ({ ...x, minutos_antes: x.minutos_antes == null ? null : Number(x.minutos_antes), minutos_novos: Number(x.minutos_novos) })) as HistoricoKuraire[]
+        novo.kuraireParametros = p.error || !p.data ? null : Object.fromEntries(Object.entries(p.data).map(([k, v]) => [k, Number(v)])) as unknown as ParametrosKuraire
+      })())
     if (tem('presencas'))
       tarefas.push((async () => {
         novo.presencas = await todas<Presenca & { id: string }>((x, y) =>
           sb.from('cal_presencas').select('id,data,turno,colaborador_id,status,remanejado_para_posto').gte('data', desde).range(x, y))
       })())
-    try {
-      await Promise.all(tarefas)
-      setSt((s) => {
-        const mudou: Partial<typeof st> = {}
-        for (const [k, v] of Object.entries(novo) as [keyof typeof st, unknown][]) {
-          const r = reaproveitar(s[k] as unknown, v)
-          if (r !== s[k]) (mudou as Record<string, unknown>)[k] = r
-        }
-        return Object.keys(mudou).length || !s.carregado || s.erro ? { ...s, ...mudou, carregado: true, erro: null } : s
-      })
-    } catch (e) {
-      setSt((s) => ({ ...s, carregado: true, erro: (e as Error).message ?? String(e) }))
-    }
+    // cada tabela vale por si: se uma falhar, as outras atualizam e a tela segue usável
+    const res = await Promise.allSettled(tarefas)
+    const falha = res.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    const msg = falha ? ((falha.reason as Error)?.message ?? String(falha.reason)) : null
+    if (msg) registrarErro('carregar', `${quais.join(',')}: ${msg}`)
+    setSt((s) => {
+      const mudou: Partial<typeof st> = {}
+      for (const [k, v] of Object.entries(novo) as [keyof typeof st, unknown][]) {
+        const r = reaproveitar(s[k] as unknown, v)
+        if (r !== s[k]) (mudou as Record<string, unknown>)[k] = r
+      }
+      return Object.keys(mudou).length || !s.carregado || s.erro !== msg ? { ...s, ...mudou, carregado: true, erro: msg } : s
+    })
+    if (!msg) setAtualizadoEm(Date.now())
     setAgora(new Date())
   }, [desde])
 
   // carga inicial
   useEffect(() => {
-    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel'])
+    carregar(['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire'])
   }, [carregar])
 
   // tempo real: qualquer mudança recarrega a tabela (com uma pequena espera para juntar rajadas)
@@ -310,22 +360,33 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
     const mapa: Record<string, Tabela> = {
       cal_apontamentos: 'apontamentos', cal_paradas: 'paradas', cal_presencas: 'presencas', cal_tempos_informados: 'informados',
       cal_colaboradores: 'cadastros', cal_postos: 'cadastros', cal_celulas: 'cadastros', series: 'series',
-      cal_dias_extras: 'config', cal_metas_paradas: 'painel', cal_acoes_paradas: 'painel',
+      cal_dias_extras: 'config', cal_metas_paradas: 'painel', cal_acoes_paradas: 'painel', cal_kuraire_historico: 'kuraire', cal_kuraire_parametros: 'kuraire', cal_tempo_padrao: 'tempos',
     }
     let canal = sb.channel('caldeiraria')
     for (const tabela of Object.keys(mapa))
       canal = canal.on('postgres_changes', { event: '*', schema: 'fluxo_chassis', table: tabela }, () => agenda(mapa[tabela]))
     let conectado = false
     canal.subscribe((s) => { conectado = s === 'SUBSCRIBED'; setAoVivo(conectado) })
-    // garantia: sem o tempo real, a cada 30 s atualiza o que muda no chão de fábrica;
-    // com ele ligado, só confere a cada 5 min (as mudanças já chegam sozinhas)
+    // sem o tempo real: a cada 15 s atualiza o que muda no chão de fábrica.
+    // com ele ligado (as mudanças chegam em segundos): a cada 15 s só confere as paradas (leve) e a cada 5 min o resto
     let ultima = Date.now()
     const t = window.setInterval(() => {
       if (document.hidden) return
-      if (conectado && Date.now() - ultima < 5 * 60000) return
+      if (conectado && Date.now() - ultima < 5 * 60000) { carregar(['paradas']); return }
       ultima = Date.now()
       carregar(['apontamentos', 'paradas', 'presencas'])
-    }, 30000)
+    }, 15000)
+    // fila "aguardando sinal": envia quando o sinal volta e a cada 20 s enquanto houver
+    const mandar = async () => {
+      if (!lerFila().length) return
+      const r = await enviarFila()
+      if (r.enviados || r.conflitos.length || r.recusados.length) carregar(['apontamentos'])
+      if (r.conflitos.length || r.recusados.length) setAvisoFila([...r.conflitos.map((x) => `${x}: já concluída por outro líder`), ...r.recusados])
+    }
+    const f = window.setInterval(mandar, 20000)
+    window.addEventListener('online', mandar)
+    const paraFila = ouvirFila(() => setFila(lerFila()))
+    mandar()
     // ao voltar para o app (celular desbloqueado, aba de volta), atualiza na hora
     const voltar = () => { if (!document.hidden) { ultima = Date.now(); carregar(['apontamentos', 'paradas', 'presencas', 'informados']) } }
     document.addEventListener('visibilitychange', voltar)
@@ -338,34 +399,57 @@ export function ProvedorDados({ children }: { children: ReactNode }) {
       sb.removeChannel(canal)
       window.clearInterval(t)
       window.clearInterval(r)
+      window.clearInterval(f)
+      window.removeEventListener('online', mandar)
+      paraFila()
       document.removeEventListener('visibilitychange', voltar)
       window.clearTimeout(timer.current)
     }
   }, [carregar])
 
   const hoje = partesLocais(agora).data
+  const apontamentos = useMemo(() => {
+    if (!fila.length) return st.apontamentos
+    const ids = new Set(st.apontamentos.map((x) => x.id))
+    const extra = fila.filter((x) => !ids.has(x.id)).map((x) => ({
+      ...(x.payload as unknown as ApontamentoRow), id: x.id, minutos: null, turno: null, data_turno: null, modelo: null, operacao: null,
+      celula_mao_obra_id: null, created_by: null, created_at: x.guardadoEm, pendente: true,
+    }) as ApontamentoRow)
+    return extra.length ? [...st.apontamentos, ...extra] : st.apontamentos
+  }, [st.apontamentos, fila])
   const estados = useMemo(() => {
     const ativas = st.series.filter((s) => s.na_tripa)
-    const concl = indexarConcluidas(st.apontamentos)
+    const concl = indexarConcluidas(apontamentos)
     return pecasDaTripa(ativas, st.tempos).map((p) => estadoDaPeca(p, concl, hoje))
-  }, [st.series, st.tempos, st.apontamentos, hoje])
+  }, [st.series, st.tempos, apontamentos, hoje])
 
-  const idxAp = useMemo(() => indexarApontamentos(st.apontamentos), [st.apontamentos])
+  const idxAp = useMemo(() => indexarApontamentos(apontamentos), [apontamentos])
   const mapaCelulas = useMemo(() => new Map(st.celulas.map((c) => [c.id, c])), [st.celulas])
   const mapaPostos = useMemo(() => new Map(st.postos.map((p) => [p.id, p])), [st.postos])
   const valor: Dados = useMemo(() => ({
     ...st,
+    apontamentos,
+    fila,
+    avisoFila,
+    limparAvisoFila: () => setAvisoFila([]),
+    enviarFila: async () => {
+      const r = await enviarFila()
+      await carregar(['apontamentos'])
+      if (r.conflitos.length || r.recusados.length) setAvisoFila([...r.conflitos.map((x) => `${x}: já concluída por outro líder`), ...r.recusados])
+    },
+    atualizadoEm,
+    dadosAntigos: !!st.erro && atualizadoEm > 0,
     estados,
     agora,
     hoje,
     turnoAtual: turnoDe(agora, st.cfg),
     aoVivo,
-    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel']),
+    recarregar: (q?: Tabela[]) => carregar(q ?? ['config', 'cadastros', 'tempos', 'series', 'apontamentos', 'paradas', 'presencas', 'informados', 'painel', 'kuraire']),
     idxAp,
     mapaCelulas,
     mapaPostos,
     minParada: (p: Parada) => minutosParados(p, agora, st.cfg, celulaTemNoite(st.colaboradores, p.celula_id)),
-  }), [st, estados, agora, hoje, aoVivo, carregar, idxAp, mapaCelulas, mapaPostos])
+  }), [st, apontamentos, fila, avisoFila, atualizadoEm, estados, agora, hoje, aoVivo, carregar, idxAp, mapaCelulas, mapaPostos])
 
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

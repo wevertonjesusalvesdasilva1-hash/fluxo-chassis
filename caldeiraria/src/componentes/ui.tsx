@@ -118,3 +118,18 @@ export function Modal({ titulo, aoFechar, children }: { titulo: string; aoFechar
     </div>
   )
 }
+
+/** "atualizado há 12 s" (conta sozinho; verde quando o tempo real está ligado). */
+export function Atualizado({ em, aoVivo, claro }: { em: number; aoVivo: boolean; claro?: boolean }) {
+  const [, tic] = useState(0)
+  useEffect(() => { const t = window.setInterval(() => tic((x) => x + 1), 5000); return () => window.clearInterval(t) }, [])
+  if (!em) return null
+  const s = Math.max(0, Math.round((Date.now() - em) / 1000))
+  const txt = s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h`
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap" title={aoVivo ? 'Tempo real ligado' : 'Atualiza a cada 15 s'}>
+      <span className={`h-1.5 w-1.5 rounded-full ${aoVivo ? 'bg-[#4ADE80]' : 'bg-komatsu'}`} aria-hidden />
+      <span className={`text-[11px] ${claro ? 'text-white/85' : 'text-slate-600'}`}>atualizado há {txt}</span>
+    </span>
+  )
+}

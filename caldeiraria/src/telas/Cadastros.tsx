@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { Turno } from '../calculo'
 import { etapasDaCelula } from '../chao'
 import { dataHora, Modal, Selo, useAviso, Vazio } from '../componentes/ui'
@@ -13,7 +14,8 @@ const norm = (s: string | null | undefined) => (s ?? '').normalize('NFD').replac
 
 export default function Cadastros() {
   const d = useDados()
-  const [aba, setAba] = useState<Aba>('colaboradores')
+  const [busca] = useSearchParams()
+  const [aba, setAba] = useState<Aba>(() => (['colaboradores', 'postos', 'celulas', 'fds', 'metas', 'historico'].includes(busca.get('aba') ?? '') ? busca.get('aba') as Aba : 'colaboradores'))
   const { aviso, avisar } = useAviso()
   const [exportando, setExportando] = useState(false)
 
@@ -42,7 +44,7 @@ export default function Cadastros() {
         <button className="btn-sec" onClick={exportar} disabled={exportando}>{exportando ? 'Gerando…' : 'Exportar para Excel'}</button>
       </div>
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200" role="tablist">
-        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['fds', 'Fim de semana'], ['metas', 'Metas de parada'], ['historico', 'Histórico']] as const).map(([k, r]) => (
+        {([['colaboradores', 'Colaboradores'], ['postos', 'Postos'], ['celulas', 'Células e equipes'], ['fds', 'Fim de semana'], ['metas', 'Metas'], ['historico', 'Histórico']] as const).map(([k, r]) => (
           <button key={k} role="tab" aria-selected={aba === k} onClick={() => setAba(k)}
             className={`min-h-12 shrink-0 border-b-2 px-4 text-[15px] font-medium ${aba === k ? 'border-marinho text-marinho' : 'border-transparent text-slate-500'}`}>
             {r}

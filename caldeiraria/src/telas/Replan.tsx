@@ -5,7 +5,7 @@ import {
 } from '../calculo'
 import { DesfazerOk } from '../componentes/DesfazerOk'
 import { FAMILIAS, familiaDasSeries } from '../componentes/GrupoPecas'
-import { dataBR, duracao, hora, Modal, useAviso, Vazio } from '../componentes/ui'
+import { Atualizado, dataBR, duracao, hora, Modal, useAviso, Vazio } from '../componentes/ui'
 import { atrasoDaEtapa, type MotivoEscolhido, useConcluir } from '../conclusao'
 import { type Dados, useDados } from '../dados'
 import { encerrarParada, ICONE_MOTIVO, MOTIVOS, PararPeca, registrarParada } from '../paradas'
@@ -224,7 +224,8 @@ export default function Replan() {
         {/* faixa azul: 2 linhas */}
         <div className="bg-marinho px-4 pt-1 pb-1.5 text-white">
           <div className="flex items-center gap-2 text-[13px] leading-4 text-white/85">
-            <span className="min-w-0 flex-1 truncate">{cel ? equipe ?? 'Sem equipe' : 'Todas as células'} · Turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} · <b className="tabular-nums text-white">{hora(d.agora)}</b></span>
+            <span className="min-w-0 flex-1 truncate">{cel ? equipe ?? 'Sem equipe' : 'Todas'} · {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} <b className="tabular-nums text-white">{hora(d.agora)}</b></span>
+            <span className="shrink-0 text-[12px]"><Atualizado em={d.atualizadoEm} aoVivo={d.aoVivo} claro /></span>
             <img src="/assets/komatsu.webp" alt="Komatsu" className="h-2.5 w-auto shrink-0 brightness-0 invert" />
           </div>
           <div className="mt-1 flex items-center gap-2">

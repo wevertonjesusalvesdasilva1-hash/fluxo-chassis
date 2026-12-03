@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { dataBR, hora } from './ui'
+import { Atualizado, dataBR, hora } from './ui'
 import { useDados } from '../dados'
 
 /** Topo azul fixo das abas (mesmo padrão do Turno): turno · data · hora + KOMATSU, título e o que vier embaixo. */
@@ -8,7 +8,8 @@ export function TopoAzul({ titulo, direita, children }: { titulo: ReactNode; dir
   return (
     <div className="sticky top-0 z-20 -mx-4 -mt-5 bg-marinho px-4 pt-2 pb-2.5 text-white shadow-[0_2px_8px_rgba(15,23,42,0.10)] lg:static lg:mx-0 lg:mt-0 lg:rounded-2xl">
       <div className="flex items-center justify-between gap-2 text-[13px] leading-4 text-white/85">
-        <span>Turno {d.turnoAtual.turno === 'DIA' ? 'dia' : 'noite'} · {dataBR(d.turnoAtual.data)} · <b className="tabular-nums text-white">{hora(d.agora)}</b></span>
+        <span className="min-w-0 whitespace-nowrap">{d.turnoAtual.turno === 'DIA' ? 'Dia' : 'Noite'} · {dataBR(d.turnoAtual.data)} · <b className="tabular-nums text-white">{hora(d.agora)}</b></span>
+        <span className="ml-auto shrink-0 text-[12px]"><Atualizado em={d.atualizadoEm} aoVivo={d.aoVivo} claro /></span>
         <img src="/assets/komatsu.webp" alt="Komatsu" className="h-2.5 w-auto shrink-0 brightness-0 invert" />
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2">

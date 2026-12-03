@@ -4,6 +4,7 @@ import { HashRouter } from 'react-router-dom'
 import App from './App'
 import { ProvedorDados } from './dados'
 import './index.css'
+import { vigiarErros } from './rede'
 import { Portao } from './sessao'
 
 // As telas ficam depois do "#" (/caldeiraria/#/replan): quando o celular recarrega a aba,
@@ -15,6 +16,8 @@ import { Portao } from './sessao'
   if (resto && !hash) window.location.replace(`/caldeiraria/#/${resto}${search}`)
   else if (pathname === '/caldeiraria') window.history.replaceState(null, '', `/caldeiraria/${search}${hash}`)
 }
+
+vigiarErros()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
