@@ -6,7 +6,8 @@ import {
 import { DesfazerOk } from '../componentes/DesfazerOk'
 import { FAMILIAS, familiaDasSeries } from '../componentes/GrupoPecas'
 import { Atualizado, dataBR, duracao, hora, Modal, useAviso, Vazio } from '../componentes/ui'
-import { atrasoDaEtapa, type MotivoEscolhido, useConcluir } from '../conclusao'
+import { atrasoDaEtapa, type MotivoEscolhido, type QualidadeAnexa, useConcluir } from '../conclusao'
+import { AvisoQualidade, type ContextoQualidade, contextoDaPeca, ehQualidade, RegistroQualidade } from '../qualidade'
 import { type Dados, useDados } from '../dados'
 import { encerrarParada, ICONE_MOTIVO, MOTIVOS, PararPeca, registrarParada } from '../paradas'
 import { useAcesso } from '../sessao'
@@ -187,9 +188,9 @@ export default function Replan() {
     await d.recarregar(['paradas'])
     avisar({ texto: 'Parada encerrada', tom: 'ok' })
   }
-  async function confirmar(e: EstadoPeca, motivo?: MotivoEscolhido) {
+  async function confirmar(e: EstadoPeca, motivo?: MotivoEscolhido, qual?: QualidadeAnexa) {
     setAberta(null)
-    await concluir(e, null, 'concluida', undefined, motivo)
+    await concluir(e, null, 'concluida', undefined, motivo, qual)
   }
   /** "✓ Concluir" no cartão: no computador conclui direto (atrasada abre a tela do motivo); no celular abre a tela de concluir. */
   function tocarConcluir(e: EstadoPeca) {
@@ -204,7 +205,8 @@ export default function Replan() {
   const detalhe = (e: EstadoPeca, modo: 'tela' | 'painel') => (
     <DetalhePeca key={e.peca.chave + modo} e={e} info={info(e)} modo={modo} paradas={paradasDa(e)} podeEscrever={a.podeEscrever}
       salvando={salvando === e.peca.chave} nomeCelula={d.mapaCelulas.get(e.peca.celula_id)?.nome ?? ''} posto={postoDa(d, e).completo}
-      aoConfirmar={(m) => confirmar(e, m)} aoFechar={() => setAberta(null)} aoParar={() => { setAberta(null); setParar(e) }}
+      ctxQualidade={{ ...contextoDaPeca(d, e, postoDa(d, e).id, 'atraso'), posto_nome: postoDa(d, e).completo || null }}
+      aoConfirmar={(m, q) => confirmar(e, m, q)} aoFechar={() => setAberta(null)} aoParar={() => { setAberta(null); setParar(e) }}
       aoEncerrar={encerrar} aoInformar={() => { if (!e.proxima) return; setAberta(null); setInformar({ e, etapa: e.proxima }) }}
       aoDesfazer={() => { setAberta(null); setDesfazer(e) }} />
   )
@@ -336,14 +338,18 @@ export default function Replan() {
         }} />
       )}
       {parar && (
-        <PararPeca e={parar} aoFechar={() => setParar(null)} aoSalvar={async (motivo, obs, enquanto) => {
+        <PararPeca e={parar} aoFechar={() => setParar(null)}
+          ctxQualidade={{ ...contextoDaPeca(d, parar, postoDa(d, parar).id, 'parada'), posto_nome: postoDa(d, parar).completo || null }}
+          aoSalvar={async (motivo, obs, enquanto, q) => {
+          const ctx = { ...contextoDaPeca(d, parar, postoDa(d, parar).id, 'parada'), posto_nome: postoDa(d, parar).completo || null }
           const erro = await registrarParada({
             celula_id: parar.peca.celula_id, posto_id: postoDa(d, parar).id, motivo, obs: obs || null, serie: parar.peca.serie, peca: parar.peca.peca, enquanto,
+            qualidade: q ? { p: q, ctx, lider_nome: a.colaborador_nome ?? a.nome } : undefined,
           })
           if (erro) return avisar({ texto: erro, tom: 'erro' })
           setParar(null)
           await d.recarregar(['paradas'])
-          avisar({ texto: `${parar.peca.serie} parada registrada`, tom: 'ok' })
+          avisar({ texto: `${parar.peca.serie} parada registrada${q ? ' · qualidade registrada' : ''}`, tom: 'ok' })
         }} />
       )}
       {aviso}
@@ -524,7 +530,7 @@ function CartaoPeca({ e, info: i, paradas, minParada, celula, posto, selecionado
 }
 
 /** Tela de concluir (celular/tablet: tela cheia, sem rolar; computador: painel à direita ou janela quando precisa do motivo). */
-function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCelula, posto, aoConfirmar, aoFechar, aoParar, aoEncerrar, aoInformar, aoDesfazer }: {
+function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCelula, posto, ctxQualidade, aoConfirmar, aoFechar, aoParar, aoEncerrar, aoInformar, aoDesfazer }: {
   e: EstadoPeca
   info: Info
   modo: 'tela' | 'painel'
@@ -533,7 +539,8 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
   salvando: boolean
   nomeCelula: string
   posto: string
-  aoConfirmar: (m?: MotivoEscolhido) => void
+  ctxQualidade: ContextoQualidade
+  aoConfirmar: (m?: MotivoEscolhido, q?: QualidadeAnexa) => void
   aoFechar: () => void
   aoParar: () => void
   aoEncerrar: (id: string) => void
@@ -543,6 +550,7 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
   const d = useDados()
   const [escolha, setEscolha] = useState<number | null>(null)
   const [obs, setObs] = useState('')
+  const [registro, setRegistro] = useState(false)
   const idx = e.proxima ? e.peca.etapas.findIndex((t) => t.etapa === e.proxima!.etapa) + 1 : e.peca.etapas.length
   const ultima = !!e.proxima && idx === e.peca.etapas.length
   const precisaMotivo = !!e.proxima && !!i.etapa?.passou
@@ -551,13 +559,15 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
   const informados = (d.temposInformados ?? []).filter((t) => t.serie === e.peca.serie && t.celula_id === e.peca.celula_id && t.peca === e.peca.peca)
   const podeConfirmar = podeEscrever && !!e.proxima && !salvando && (!precisaMotivo || (!!m && (!m.pedeObs || obs.trim().length > 1)))
   const pct = i.etapa ? Math.round((i.etapa.reais / i.etapa.padrao - 1) * 100) : 0
+  // motivo Qualidade: a próxima tela pede foto, tipo e descrição antes de concluir
+  const qualidade = precisaMotivo && ehQualidade(m?.motivo)
 
   useEffect(() => {
-    if (modo !== 'tela') return
+    if (modo !== 'tela' || registro) return
     const k = (x: KeyboardEvent) => x.key === 'Escape' && aoFechar()
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
-  }, [modo, aoFechar])
+  }, [modo, aoFechar, registro])
 
   const etiquetaAtraso = i.atrasada && <span className="shrink-0 rounded-lg bg-[#E24B4A] px-2 py-0.5 text-center text-[12px] leading-tight font-extrabold text-white">ATRASADA<br />{i.rotuloAtraso}</span>
 
@@ -597,6 +607,7 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
               </button>
             ))}
           </div>
+          {qualidade && <div className="mt-2"><AvisoQualidade /></div>}
           {m?.pedeObs && (
             <input className="campo mt-2" autoFocus value={obs} onChange={(x) => setObs(x.target.value)} maxLength={300} aria-label="Observação do atraso" placeholder="O que aconteceu?" />
           )}
@@ -622,8 +633,8 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
       )}
       {e.proxima ? (
         <button className="min-h-14 flex-1 rounded-xl bg-concluir text-lg font-bold text-white active:brightness-90 disabled:opacity-45"
-          disabled={!podeConfirmar} onClick={() => aoConfirmar(precisaMotivo ? motivo : undefined)}>
-          {salvando ? 'Salvando…' : '✓ Confirmar'}
+          disabled={!podeConfirmar} onClick={() => (qualidade ? setRegistro(true) : aoConfirmar(precisaMotivo ? motivo : undefined))}>
+          {salvando ? 'Salvando…' : qualidade ? 'Continuar →' : '✓ Confirmar'}
         </button>
       ) : (
         <button className="btn-sec min-h-14 flex-1 text-base" onClick={aoDesfazer}>↩ Desfazer entregue</button>
@@ -631,8 +642,14 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
     </div>
   )
 
+  const telaQualidade = registro && (
+    <div onClick={(x) => x.stopPropagation()}><RegistroQualidade ctx={ctxQualidade} rotuloBotao="✓ Registrar e concluir" aoFechar={() => setRegistro(false)}
+      aoConfirmar={async (q) => { setRegistro(false); aoConfirmar({ motivo: m!.motivo, obs: q.tipo }, { p: q, ctx: ctxQualidade }) }} /></div>
+  )
+
   if (modo === 'painel') return (
     <div className="space-y-3">
+      {telaQualidade}
       <div className="flex items-start justify-between gap-2">
         <h2 className="text-xl font-extrabold text-marinho">{e.peca.serie} · {e.proxima?.operacao ?? 'entregue'}</h2>
         {etiquetaAtraso}
@@ -657,6 +674,7 @@ function DetalhePeca({ e, info: i, modo, paradas, podeEscrever, salvando, nomeCe
         <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5">{corpo}</div>
         {rodape && <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+0.625rem)]">{rodape}</div>}
       </div>
+      {telaQualidade}
     </div>
   )
 }

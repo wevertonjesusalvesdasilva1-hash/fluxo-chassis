@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { proximoDiaUtil } from './calculo'
 import { useDados } from './dados'
+import { useFilaQualidade } from './qualidade'
 import { useAcesso } from './sessao'
 import Apontar from './telas/Apontar'
 import Presenca from './telas/Presenca'
@@ -21,6 +22,7 @@ const PainelParadas = lazy(() => import('./telas/PainelParadas'))
 const Kuraire = lazy(() => import('./telas/Kuraire'))
 const Erros = lazy(() => import('./telas/Erros'))
 const PlacarCelula = lazy(() => import('./telas/PlacarCelula'))
+const Qualidade = lazy(() => import('./telas/Qualidade'))
 
 function Icone({ d }: { d: string }) {
   return (
@@ -42,7 +44,8 @@ const IC = {
 
 function Layout({ children }: { children: ReactNode }) {
   const d = useDados()
-  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/painel-paradas', '/kuraire', '/erros', '/placar-celula'].includes(useLocation().pathname)
+  const filaQ = useFilaQualidade()
+  const telaTurno = ['/replan', '/paradas', '/presenca', '/competicao', '/mais', '/painel-paradas', '/kuraire', '/erros', '/placar-celula', '/qualidade'].includes(useLocation().pathname)
   const amanha = proximoDiaUtil(d.hoje, d.cfg)
   const faltam = d.estados.filter((e) => !e.entregueEm && e.peca.lineOn === amanha).length
   const abertas = d.paradas.filter((p) => !p.fim).length
@@ -105,6 +108,12 @@ function Layout({ children }: { children: ReactNode }) {
             <button className="min-h-10 shrink-0 rounded-lg bg-white/60 px-3 font-bold" onClick={() => d.enviarFila()}>Enviar agora</button>
           </div>
         )}
+        {filaQ.n > 0 && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-komatsu px-3 py-2 text-[14px] text-slate-900 shadow-lg">
+            <span className="min-w-0">📷 <b>{filaQ.n}</b> registro{filaQ.n > 1 ? 's' : ''} de qualidade aguardando sinal</span>
+            <button className="min-h-10 shrink-0 rounded-lg bg-white/60 px-3 font-bold" onClick={() => filaQ.enviarAgora()}>Enviar agora</button>
+          </div>
+        )}
         {d.avisoFila.length > 0 && (
           <div className="flex items-start justify-between gap-2 rounded-xl bg-white px-3 py-2 text-[14px] text-slate-900 shadow-lg ring-1 ring-slate-200">
             <span className="min-w-0">{d.avisoFila.map((x) => <span key={x} className="block">⚠ {x}</span>)}</span>
@@ -156,6 +165,7 @@ export default function App() {
         <Route path="/paradas" element={<Paradas />} />
         <Route path="/kuraire" element={<Kuraire />} />
         <Route path="/placar-celula" element={<PlacarCelula />} />
+        <Route path="/qualidade" element={<Qualidade />} />
         <Route path="/erros" element={<SoAdmin><Erros /></SoAdmin>} />
         <Route path="/painel-paradas" element={<SoAdmin><PainelParadas /></SoAdmin>} />
         <Route path="/grafico-paradas" element={<Navigate to="/painel-paradas" replace />} />
