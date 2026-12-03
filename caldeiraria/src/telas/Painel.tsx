@@ -1,7 +1,8 @@
 import { Fragment, useMemo, useState } from 'react'
-import { resumir, somarDias, type Turno } from '../calculo'
+import { corDaPerformance, minutosProdutivos, resumir, somarDias, type Turno } from '../calculo'
 import { Barra, Cartao, corClasse, dataBR, duracao, hora, horas, pct, Selo, situacaoInfo, Vazio } from '../componentes/ui'
 import { useDados } from '../dados'
+import { janelaDoTurno } from '../placarCelula'
 
 type Escopo = 'dia' | 'semana' | 'mes'
 
@@ -29,11 +30,46 @@ export default function Painel() {
   const [aberta, setAberta] = useState<Set<string>>(new Set())
   const per = periodo(escopo, data, d.hoje)
 
-  const r = useMemo(() => resumir({
-    periodo: { ...per, turno }, agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes,
-    colaboradores: d.colaboradores, presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos,
-    paradas: d.paradas, estados: d.estados,
-  }), [d, per.de, per.ate, turno]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r0 = useMemo(() => {
+    const base = {
+      agora: d.agora, cfg: d.cfg, celulas: d.celulas, equipes: d.equipes, colaboradores: d.colaboradores,
+      presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos, paradas: d.paradas, estados: d.estados,
+    }
+    const r = resumir({ ...base, periodo: { ...per, turno } })
+    // Performance = feito ÷ plano até agora (a mesma conta do Placar da Célula):
+    // plano = horas disponíveis × meta; o turno em andamento entra só com a parte que já passou e o que nem começou não entra.
+    const plano = new Map(r.celulas.map((c) => [c.id, c.horasDisponiveis * d.cfg.meta]))
+    const emCurso = [
+      { data: somarDias(d.hoje, -1), turno: 'NOITE' as const }, { data: d.hoje, turno: 'DIA' as const }, { data: d.hoje, turno: 'NOITE' as const },
+    ]
+    for (const t of emCurso) {
+      if (t.data < per.de || t.data > per.ate || (turno && t.turno !== turno)) continue
+      const { ini, fim } = janelaDoTurno(d.cfg, t.data, t.turno)
+      if (d.agora >= fim) continue
+      const rt = resumir({ ...base, periodo: { de: t.data, ate: t.data, turno: t.turno } })
+      for (const c of rt.celulas) {
+        const total = minutosProdutivos(ini, fim, d.cfg, c.id, true)
+        const passou = d.agora <= ini ? 0 : minutosProdutivos(ini, d.agora, d.cfg, c.id, true)
+        const falta = total > 0 ? 1 - passou / total : 1
+        plano.set(c.id, Math.max(0, (plano.get(c.id) ?? 0) - c.horasDisponiveis * d.cfg.meta * falta))
+      }
+    }
+    return { r, plano }
+  }, [d, per.de, per.ate, turno]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => {
+    const { r: base, plano } = r0
+    const ajustar = <L extends (typeof base)['total']>(l: L, ids: string[]): L & { plano: number } => {
+      const p = ids.reduce((s, id) => s + (plano.get(id) ?? 0), 0)
+      const performance = p > 0.005 ? l.horasPadrao / p : null
+      return { ...l, plano: p, performance, cor: corDaPerformance(performance, d.cfg.meta) }
+    }
+    return {
+      ...base,
+      celulas: base.celulas.map((c) => ajustar(c, [c.id])),
+      equipes: base.equipes.map((eq) => ({ ...ajustar(eq, eq.celulas.map((c) => c.id)), celulas: eq.celulas.map((c) => ajustar(c, [c.id])) })),
+      total: ajustar(base.total, base.celulas.map((c) => c.id)),
+    }
+  }, [r0, d.cfg.meta])
 
   const abertas = d.paradas.filter((p) => !p.fim).sort((a, b) => a.inicio.localeCompare(b.inicio))
   const paradasPeriodo = d.paradas.filter((p) => p.data_turno && p.data_turno >= per.de && p.data_turno <= per.ate && (!turno || p.turno === turno))
@@ -77,7 +113,7 @@ export default function Painel() {
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Resumo">
         <Cartao titulo="Atendimento do plano" valor={pct(t.atendimento)} detalhe={`${t.entregues} de ${t.planejadas} peças até ${dataBR(per.ate)}`} />
-        <Cartao titulo="Performance" valor={pct(t.performance)} tom={t.cor} detalhe={`${horas(t.horasPadrao)} padrão ÷ ${horas(t.horasDisponiveis, 0)} · meta ${pct(d.cfg.meta)}`} />
+        <Cartao titulo="Performance" valor={pct(t.performance)} tom={t.cor} detalhe={`${horas(t.horasPadrao)} feito ÷ ${horas(t.plano)} do plano até agora · meta ${pct(d.cfg.meta)}`} />
         <Cartao titulo="Paradas abertas" valor={abertas.length} tom={abertas.length ? 'vermelho' : undefined} detalhe={`${horas(t.horasParadas)} paradas no período`} />
         <Cartao titulo="Ausências" valor={t.faltas} tom={t.faltas ? 'amarelo' : undefined} detalhe={`${t.presentes} presenças`} />
         <Cartao titulo="Risco no line-on" valor={r.risco.length} tom={r.risco.length ? 'vermelho' : undefined} detalhe="peças até o próximo dia útil" />
@@ -92,7 +128,7 @@ export default function Painel() {
               <th className="text-right">Real</th>
               <th className="text-right">Atend.</th>
               <th className="text-right">H-padrão</th>
-              <th className="text-right">H disp.</th>
+              <th className="text-right" title="Horas disponíveis × meta, só do turno que já passou">Plano h</th>
               <th className="w-56">Performance</th>
               <th className="text-right">Paradas</th>
               <th className="text-right">Faltas</th>
@@ -124,6 +160,7 @@ export default function Painel() {
         </table>
         <p className="px-3 py-2 text-xs text-slate-500">
           Toque numa equipe para abrir as células. Plano = peças com line-on (ou replanejado) até a data; Real = entregues.
+          Performance = horas-padrão feitas ÷ plano até agora (horas disponíveis × meta, só do turno que já passou), a mesma conta do Placar da Célula.
           Horas-padrão do RAW e da usinagem vão para Robôs e Usinagem. Paradas não descontam a performance.
         </p>
       </section>
@@ -178,7 +215,7 @@ export default function Painel() {
   )
 }
 
-function Celulas({ l, meta, forte }: { l: ReturnType<typeof resumir>['total']; meta: number; forte?: boolean }) {
+function Celulas({ l, meta, forte }: { l: ReturnType<typeof resumir>['total'] & { plano: number }; meta: number; forte?: boolean }) {
   const f = forte ? 'font-semibold' : ''
   return (
     <>
@@ -186,7 +223,7 @@ function Celulas({ l, meta, forte }: { l: ReturnType<typeof resumir>['total']; m
       <td className={`text-right tabular-nums ${f}`}>{l.entregues}</td>
       <td className={`text-right tabular-nums ${f}`}>{pct(l.atendimento)}</td>
       <td className={`text-right tabular-nums ${f}`}>{horas(l.horasPadrao)}</td>
-      <td className={`text-right tabular-nums ${f}`}>{horas(l.horasDisponiveis, 0)}</td>
+      <td className={`text-right tabular-nums ${f}`}>{horas(l.plano)}</td>
       <td><Barra valor={l.performance} cor={l.cor} meta={meta} /></td>
       <td className={`text-right tabular-nums ${l.paradasAbertas ? corClasse.vermelho.texto : ''}`}>
         {l.horasParadas > 0 || l.paradasAbertas ? `${horas(l.horasParadas)}${l.paradasAbertas ? ` · ${l.paradasAbertas} ab.` : ''}` : '—'}
