@@ -84,7 +84,7 @@ function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2 lg:max-w-6xl">
           {logo}
           <nav className="ml-6 hidden items-center gap-1 lg:flex" aria-label="Principal">
-            {[...links.slice(0, 4), { to: '/geral', rotulo: 'Geral', icone: IC.painel }, links[4]].map((l) => (
+            {[...links.slice(0, 4), { to: '/tripa', rotulo: 'Tripa', icone: IC.painel }, { to: '/geral', rotulo: 'Geral', icone: IC.painel }, links[4]].map((l) => (
               <NavLink key={l.to} to={l.to}
                 className={({ isActive }) => `rounded-lg px-3 py-2 text-[15px] font-medium ${isActive ? 'bg-marinho text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
                 {l.rotulo}
