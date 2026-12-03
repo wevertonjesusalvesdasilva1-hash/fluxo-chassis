@@ -111,7 +111,7 @@ export default function PlacarCelula() {
     ? { position: 'fixed' as const, inset: 0, zIndex: 60, overflow: 'auto', fontSize: `${aba === 'semana' ? Math.min(tela.w / 100, tela.h / 60) : grade.fonte}px`, background: COR.fundo }
     : { background: COR.fundo }
   return (
-    <div style={base} className={tv ? 'p-[1.2em]' : '-mx-4 -mt-5 min-h-dvh px-4 pt-4 pb-6 text-[15px] lg:mx-0 lg:mt-0 lg:min-h-0 lg:rounded-2xl lg:p-5'} aria-label="Placar da Célula">
+    <div style={base} className={tv ? 'p-[1.2em]' : '-mx-4 -mt-5 min-h-dvh px-4 pt-4 pb-6 text-[15px] lg:mx-0 lg:mt-0 lg:min-h-0 lg:rounded-2xl lg:p-5'} aria-label="Performance da Célula">
       <Topo aba={aba} tv={tv} equipes={m.equipes} equipe={equipeSel} aoEquipe={(x) => mudar('equipe', x)} refTurno={ref} atual={atual} agora={d.agora} em={d.atualizadoEm} aoVivo={d.aoVivo}
         aoAba={(x) => mudar('aba', x === 'atual' ? null : x)} aoTv={alternarTv} />
 
@@ -167,7 +167,7 @@ function Topo({ aba, tv, equipes, equipe, aoEquipe, refTurno, atual, agora, em, 
       <div className="flex min-w-0 items-center gap-[1em]">
         <span className="border-b-[0.18em] pb-[0.1em] text-[1.05em] font-extrabold tracking-[0.12em]" style={{ borderColor: COR.komatsu }}>KOMATSU</span>
         <div className="min-w-0">
-          <h1 className="text-[1.6em] leading-tight font-bold">Placar da Célula</h1>
+          <h1 className="text-[1.6em] leading-tight font-bold">Performance da Célula</h1>
           <p className="text-[0.85em] text-white/75">
             {sub} · <span className="inline-flex items-center gap-[0.3em]"><i className={`inline-block h-[0.5em] w-[0.5em] rounded-full ${aoVivo ? 'bg-[#4ADE80]' : 'bg-komatsu'}`} />atualizado há {ha}</span>
           </p>

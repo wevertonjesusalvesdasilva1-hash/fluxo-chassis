@@ -36,7 +36,7 @@ export default function Painel() {
       presencas: d.presencas, postos: d.postos, apontamentos: d.apontamentos, paradas: d.paradas, estados: d.estados,
     }
     const r = resumir({ ...base, periodo: { ...per, turno } })
-    // Performance = feito ÷ plano até agora (a mesma conta do Placar da Célula):
+    // Performance = feito ÷ plano até agora (a mesma conta da tela Performance da Célula):
     // plano = horas disponíveis × meta; o turno em andamento entra só com a parte que já passou e o que nem começou não entra.
     const plano = new Map(r.celulas.map((c) => [c.id, c.horasDisponiveis * d.cfg.meta]))
     const emCurso = [
@@ -160,7 +160,7 @@ export default function Painel() {
         </table>
         <p className="px-3 py-2 text-xs text-slate-500">
           Toque numa equipe para abrir as células. Plano = peças com line-on (ou replanejado) até a data; Real = entregues.
-          Performance = horas-padrão feitas ÷ plano até agora (horas disponíveis × meta, só do turno que já passou), a mesma conta do Placar da Célula.
+          Performance = horas-padrão feitas ÷ plano até agora (horas disponíveis × meta, só do turno que já passou), a mesma conta da tela Performance da Célula.
           Horas-padrão do RAW e da usinagem vão para Robôs e Usinagem. Paradas não descontam a performance.
         </p>
       </section>
