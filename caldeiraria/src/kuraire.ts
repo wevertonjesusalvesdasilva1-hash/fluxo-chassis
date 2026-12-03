@@ -95,7 +95,8 @@ export interface Ponto {
   valido: boolean
   excluido?: string
 }
-export type Status = 'ajuste' | 'ok' | 'variavel' | 'poucos' | 'sem'
+/** diferenca = pendente de decisão; tratando = decidiu "baixa eficiência" e a ação ainda está no prazo */
+export type Status = 'diferenca' | 'ok' | 'variavel' | 'poucos' | 'sem' | 'tratando'
 export interface Combinacao {
   tp: TempoRow
   chave: string
@@ -110,7 +111,8 @@ export interface Combinacao {
   dif: number | null // (mediana − kuraire) ÷ kuraire
   status: Status
   sugestao: number | null // mediana arredondada para 5 min
-  desde: string | null // última fixação (só conta o que veio depois)
+  desde: string | null // última decisão (só conta o que veio depois)
+  decisao: Decisao | null
 }
 
 const quantil = (v: number[], q: number) => {
@@ -120,7 +122,20 @@ const quantil = (v: number[], q: number) => {
   return s[i] + (s[Math.min(i + 1, s.length - 1)] - s[i]) * (p - i)
 }
 
-export function analisarKuraire(d: Dados, p: ParametrosKuraire, fixadoEm: Map<string, string>): Combinacao[] {
+/** Última decisão do supervisor por tempo padrão (a análise recomeça depois dela). */
+export interface Decisao { desde: string; tipo: 'tempo' | 'eficiencia'; prazo: string | null }
+export function decisoesDe(d: Dados): Map<string, Decisao> {
+  const m = new Map<string, Decisao>()
+  const prazo = new Map((d.acoesParadas ?? []).map((a) => [a.id, a]))
+  for (const h of d.kuraireHistorico ?? []) {
+    if (!h.tempo_padrao_id || m.has(h.tempo_padrao_id)) continue
+    const ac = h.acao_id ? prazo.get(h.acao_id) : undefined
+    m.set(h.tempo_padrao_id, { desde: h.vigente_desde, tipo: h.tipo ?? 'tempo', prazo: ac && ac.status !== 'concluida' ? ac.prazo : null })
+  }
+  return m
+}
+
+export function analisarKuraire(d: Dados, p: ParametrosKuraire, decisoes: Map<string, Decisao>): Combinacao[] {
   const limite = d.agora.getTime() - p.dias * 86400000
   const porChave = new Map<string, ApontamentoRow[]>()
   for (const a of d.apontamentos) {
@@ -135,7 +150,8 @@ export function analisarKuraire(d: Dados, p: ParametrosKuraire, fixadoEm: Map<st
   for (const tp of d.tempos) {
     if (!tp.minutos) continue
     const chave = `${tp.modelo}|${tp.celula_id}|${tp.peca}|${tp.etapa}`
-    const desde = fixadoEm.get(tp.id) ?? null
+    const decisao = decisoes.get(tp.id) ?? null
+    const desde = decisao?.desde ?? null
     const aps = (porChave.get(chave) ?? []).filter((a) => !desde || a.em > desde)
     const pontos: Ponto[] = aps.map((a) => {
       const kuraire = a.minutos ?? tp.minutos!
@@ -167,11 +183,13 @@ export function analisarKuraire(d: Dados, p: ParametrosKuraire, fixadoEm: Map<st
     if (v.length === 0) status = 'sem'
     else if (v.length < p.min_validos) status = 'poucos'
     else if (Math.abs(dif!) <= p.tolerancia) status = 'ok'
-    else if ((dif! > 0 ? acima : abaixo) / v.length >= p.mesmo_lado) status = 'ajuste'
+    else if ((dif! > 0 ? acima : abaixo) / v.length >= p.mesmo_lado) status = 'diferenca'
     else status = 'variavel'
+    // "baixa eficiência" com ação ainda no prazo: não volta para pendente; depois do prazo, se continuar, volta
+    if (decisao?.tipo === 'eficiencia' && decisao.prazo && decisao.prazo >= d.hoje && (status === 'diferenca' || status === 'poucos' || status === 'sem' || status === 'variavel')) status = 'tratando'
     out.push({
       tp, chave, kuraire: k, pontos, n: v.length, mediana, q1: quantil(v, 0.25), q3: quantil(v, 0.75), acima, abaixo, dif, status,
-      sugestao: mediana == null ? null : Math.max(5, Math.round(mediana / 5) * 5), desde,
+      sugestao: mediana == null ? null : Math.max(5, Math.round(mediana / 5) * 5), desde, decisao,
     })
   }
   return out
@@ -182,4 +200,34 @@ export const hm = (min: number | null | undefined) => {
   if (min == null || !Number.isFinite(min)) return '—'
   const m = Math.round(min)
   return m < 60 ? `${m}min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`
+}
+
+/** Onde a diferença aparece: por turno/contra-mestre e por posto (só pontos válidos). */
+export interface Grupo { nome: string; n: number; dif: number | null }
+export function ondeAparece(d: Dados, c: Combinacao): { turno: Grupo[]; posto: Grupo[]; dica: { tipo: 'tempo' | 'eficiencia' | null; texto: string } } {
+  const tol = (d.kuraireParametros ?? PARAMETROS_PADRAO).tolerancia
+  const validos = c.pontos.filter((x) => x.valido)
+  const agrupar = (chave: (x: Ponto) => string) => {
+    const m = new Map<string, number[]>()
+    for (const x of validos) { const k = chave(x); const l = m.get(k); if (l) l.push(x.real!); else m.set(k, [x.real!]) }
+    return [...m.entries()].map(([nome, l]) => {
+      const med = quantil(l, 0.5)
+      return { nome, n: l.length, dif: med == null ? null : (med - c.kuraire) / c.kuraire }
+    }).sort((a, b) => b.n - a.n)
+  }
+  const cel = d.mapaCelulas.get(c.tp.celula_id)
+  const turno = agrupar((x) => {
+    const t = x.ap.turno ?? 'DIA'
+    const cm = t === 'NOITE' ? cel?.cm_noite : cel?.cm_dia
+    return `${t === 'DIA' ? 'Dia' : 'Noite'}${cm ? ` · ${cm.split(' ')[0][0]}${cm.split(' ')[0].slice(1).toLowerCase()}` : ''}`
+  })
+  const posto = agrupar((x) => (x.ap.posto_id ? d.mapaPostos.get(x.ap.posto_id)?.nome ?? 'posto' : 'sem posto informado'))
+  const grupos = [...turno, ...posto].filter((g) => g.n >= 2 && g.dif != null)
+  if (!grupos.length || c.dif == null) return { turno, posto, dica: { tipo: null, texto: 'Poucos apontamentos para separar por turno e posto.' } }
+  const lado = Math.sign(c.dif)
+  const fora = grupos.filter((g) => Math.abs(g.dif!) > tol && Math.sign(g.dif!) === lado)
+  if (fora.length === grupos.length)
+    return { turno, posto, dica: { tipo: 'tempo', texto: 'A diferença aparece em todos os turnos e postos: indica tempo padrão desatualizado.' } }
+  const nomes = [...new Set(fora.map((g) => g.nome))]
+  return { turno, posto, dica: { tipo: 'eficiencia', texto: nomes.length ? `A diferença aparece só em parte: indica baixa eficiência em ${nomes.join(', ')}.` : 'A diferença não se repete nos grupos: indica baixa eficiência pontual.' } }
 }

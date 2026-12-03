@@ -18,13 +18,13 @@ export default function Mais() {
       { to: '/turno', icone: '🏭', titulo: 'Turno ao vivo', texto: 'Postos produzindo, parados ou sem operador' },
     ]],
     ['Indicadores', [
-      { to: '/kuraire', icone: '⏲️', titulo: 'Kuraire', texto: a.admin ? 'Entregue × plano, fixador de kuraire e histórico' : 'Kuraire entregue × plano da sua equipe', contador: sugestoes },
+      { to: '/kuraire', icone: '⏲️', titulo: 'Kuraire', texto: a.admin ? 'Kuraire entregue × plano, diferença de tempo padrão e histórico' : 'Kuraire entregue × plano da sua equipe', contador: sugestoes },
       { to: '/painel-paradas', icone: '📉', titulo: 'Painel de paradas', texto: 'Pareto dos motivos, abertas, mapa do mês, equipes, postos, evolução e ações', admin: true },
       { to: '/painel', icone: '📊', titulo: 'Painel', texto: 'Performance e atendimento por equipe e célula' },
     ]],
     ['Cadastros', [
       { to: '/cadastros', icone: '👥', titulo: 'Colaboradores e postos', texto: 'Colaboradores, postos, células, equipes e fim de semana', admin: true },
-      { to: '/cadastros?aba=metas', icone: '🎯', titulo: 'Metas', texto: 'Metas de parada por processo e parâmetros do fixador de kuraire', admin: true },
+      { to: '/cadastros?aba=metas', icone: '🎯', titulo: 'Metas', texto: 'Metas de parada por processo e parâmetros da diferença de tempo padrão', admin: true },
       { to: '/config?aba=usuarios', icone: '⚙️', titulo: 'Configurações', texto: 'Usuários, senhas, segundo fator e auditoria', admin: true, externo: true },
       { to: '/importar', icone: '📥', titulo: 'Carregar planilha', texto: 'Tripa do mês, tempo padrão e cadastros', admin: true },
       { to: '/erros', icone: '🧯', titulo: 'Registro de erros', texto: 'Falhas de atualização e de envio dos aparelhos', admin: true },

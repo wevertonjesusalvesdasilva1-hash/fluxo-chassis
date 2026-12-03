@@ -12,7 +12,7 @@ export default function MetasParadas({ avisar }: { avisar: ReturnType<typeof use
   return (
     <div className="space-y-5">
       <section><h2 className="mb-2 text-lg font-semibold text-marinho">Metas de parada</h2><MetasDeParada avisar={avisar} /></section>
-      <section><h2 className="mb-2 text-lg font-semibold text-marinho">Parâmetros do fixador de kuraire</h2><ParametrosKuraireForm avisar={avisar} /></section>
+      <section><h2 className="mb-2 text-lg font-semibold text-marinho">Parâmetros da diferença de tempo padrão</h2><ParametrosKuraireForm avisar={avisar} /></section>
     </div>
   )
 }
@@ -44,7 +44,7 @@ function ParametrosKuraireForm({ avisar }: { avisar: ReturnType<typeof useAviso>
     setSalvando(false)
     if (error) return avisar({ texto: erroTexto(error), tom: 'erro' })
     await d.recarregar(['kuraire'])
-    avisar({ texto: 'Parâmetros do fixador salvos', tom: 'ok' })
+    avisar({ texto: 'Parâmetros salvos', tom: 'ok' })
   }
   return (
     <div className="cartao flex flex-wrap items-end gap-3 rounded-2xl p-3">

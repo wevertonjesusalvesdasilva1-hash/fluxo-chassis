@@ -110,6 +110,9 @@ export interface HistoricoKuraire {
   motivo: string
   n_apontamentos: number | null
   created_by: string | null
+  /** 'tempo' = atualizou o tempo padrão; 'eficiencia' = manteve e criou uma ação */
+  tipo?: 'tempo' | 'eficiencia'
+  acao_id?: string | null
 }
 
 export interface MetaParada {
