@@ -29,6 +29,7 @@ export default function Mais() {
       { to: '/cadastros?aba=metas', icone: '🎯', titulo: 'Metas', texto: 'Metas de parada por processo e parâmetros da diferença de tempo padrão', admin: true },
       { to: '/config?aba=usuarios', icone: '⚙️', titulo: 'Configurações', texto: 'Usuários, senhas, segundo fator e auditoria', admin: true, externo: true },
       { to: '/importar', icone: '📥', titulo: 'Carregar planilha', texto: 'Tripa do mês, tempo padrão e cadastros', admin: true },
+      { to: '/marco-zero', icone: '🏁', titulo: 'Marco zero', texto: 'Marcar todas as peças atrasadas como OK (e desfazer)', admin: true },
       { to: '/erros', icone: '🧯', titulo: 'Registro de erros', texto: 'Falhas de atualização e de envio dos aparelhos', admin: true },
     ]],
   ]

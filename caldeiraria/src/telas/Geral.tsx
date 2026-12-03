@@ -37,7 +37,7 @@ export default function Geral() {
     const concl = indexarConcluidas(d.apontamentos)
     const series = d.series.filter((s) => (foraTripa ? s.na_tripa != null : s.na_tripa))
     const info = new Map(d.series.map((s) => [s.serie, s]))
-    const estados = foraTripa ? pecasDaTripa(series, d.tempos).map((p) => estadoDaPeca(p, concl, d.hoje)) : d.estados
+    const estados = foraTripa ? pecasDaTripa(series, d.tempos).map((p) => estadoDaPeca(p, concl, d.hoje, d.marco)) : d.estados
     const atraso = new Map<string, number>()
     for (const a of d.apontamentos)
       if ((a.minutos_atraso ?? 0) > 0) {
@@ -107,7 +107,7 @@ export default function Geral() {
         'Etapa', 'Etapas feitas', 'Entregue em', 'Obs', 'Atraso (min)', 'Detalhe das etapas']
       const dados = ordenadas.map((l) => [
         l.e.peca.serie, l.e.peca.modelo, l.familia, l.celula, l.e.peca.peca, l.e.peca.lineOn ?? '', l.original ?? '',
-        l.e.entregueEm ? 'OK' : l.parada ? 'PARADA' : situacaoInfo[l.e.situacao].rotulo, l.e.entregueEm ? 'Entregue' : l.e.proxima?.operacao ?? '',
+        l.e.entregueEm ? 'OK' : l.parada ? 'PARADA' : situacaoInfo[l.e.situacao].rotulo, l.e.marcoZero ? 'Marco zero' : l.e.entregueEm ? 'Entregue' : l.e.proxima?.operacao ?? '',
         l.etapaAtual ? `${l.etapaAtual} de ${l.e.peca.etapas.length}` : '', `${l.e.feitas.size}/${l.e.peca.etapas.length}`,
         l.e.entregueEm ? dataHora(l.e.entregueEm) : '', l.parada ?? '', Math.round(l.atrasoMin) || '',
         l.e.peca.etapas.map((t) => `${t.operacao}${l.quando.get(t.etapa) ? ` ✓ ${dataHora(l.quando.get(t.etapa)!)}` : ''}`).join(' | '),
@@ -226,7 +226,7 @@ export default function Geral() {
                       : <Selo classe={situacaoInfo[l.e.situacao].classe}>{situacaoInfo[l.e.situacao].rotulo}</Selo>}
                   </td>
                   <td className="whitespace-nowrap">
-                    {l.e.entregueEm ? <span className="font-semibold text-verde">✓ Entregue</span> : (
+                    {l.e.entregueEm ? <span className="font-semibold text-verde">{l.e.marcoZero ? '✓ Marco zero' : '✓ Entregue'}</span> : (
                       <>
                         <b>{l.e.proxima?.operacao}</b>
                         <div className="text-xs text-slate-500">etapa {l.etapaAtual} de {l.e.peca.etapas.length}</div>

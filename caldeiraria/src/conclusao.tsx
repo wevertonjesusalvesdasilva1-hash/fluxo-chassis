@@ -26,8 +26,10 @@ export function previstoDa(d: Dados, e: EstadoPeca, agora = d.agora): Previsto |
   const padrao = e.proxima?.minutos
   if (!e.proxima || !padrao) return null
   const k = d.postos.filter((p) => p.ativo && p.celula_id === e.peca.celula_id && norm(p.etapa) === norm(e.proxima!.operacao)).length
-  const inicio = inicioDaEtapa(e, d.apontamentos, k, agora, d.idxAp)
+  let inicio = inicioDaEtapa(e, d.apontamentos, k, agora, d.idxAp)
   if (!inicio) return null
+  // marco zero ativo: o atraso das etapas conta a partir do marco (desfazer o marco volta à regra normal)
+  if (d.marcoEm && inicio.getTime() < new Date(d.marcoEm).getTime()) inicio = new Date(d.marcoEm)
   const temNoite = d.colaboradores.some((c) => c.ativo && c.turno === 'NOITE' && c.celula_id === e.peca.celula_id)
   const previsto = somarMinutosProdutivos(inicio, padrao, d.cfg, e.peca.celula_id, temNoite)
   return { inicio, previsto, padrao }

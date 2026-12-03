@@ -95,7 +95,7 @@ export function placar(b: Base): { equipes: Indicadores[]; contraMestres: Indica
   // apontamento que entregou cada peça (última etapa), para saber o turno e o prazo
   const entregas: { celula: string; turno: Turno | null; data: string; noPrazo: boolean }[] = []
   for (const e of b.estados) {
-    if (!e.entregueEm) continue
+    if (!e.entregueEm || e.marcoZero) continue // marco zero não é entrega
     const ultima = e.peca.etapas[e.peca.etapas.length - 1].etapa
     const ap = b.apontamentos.find((a) => a.tipo === 'concluida' && a.serie === e.peca.serie && a.celula_id === e.peca.celula_id &&
       a.peca === e.peca.peca && a.etapa === ultima)

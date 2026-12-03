@@ -91,10 +91,12 @@ export function rotuloAnterior(atual: TurnoRef, ant: TurnoRef): string {
  * mais as que foram entregues no turno (adiantadas também contam).
  */
 export function pecasDoTurno(b: BasePlacar, entregaDe: Map<string, Apontamento>, celulaId: string, t: TurnoRef) {
-  const { ini } = janelaDoTurno(b.cfg, t.data, t.turno)
+  const { ini, fim } = janelaDoTurno(b.cfg, t.data, t.turno)
   let entregues = 0, planejadas = 0
   for (const e of b.estados) {
     if (e.peca.celula_id !== celulaId) continue
+    // marco zero feito neste turno: a peça sai da conta (nem planejada, nem entregue)
+    if (e.marcoZero && e.entregueEm && new Date(e.entregueEm) >= ini && new Date(e.entregueEm) < fim) continue
     const ap = e.entregueEm ? entregaDe.get(e.peca.chave) : undefined
     const noTurno = !!ap && ap.data_turno === t.data && ap.turno === t.turno
     if (noTurno) { entregues++; planejadas++; continue }

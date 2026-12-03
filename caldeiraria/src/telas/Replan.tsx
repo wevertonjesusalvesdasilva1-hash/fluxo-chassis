@@ -483,6 +483,7 @@ function CartaoPeca({ e, info: i, paradas, minParada, celula, posto, selecionado
         </span>
         {i.atrasada
           ? <span className="shrink-0 text-[12px] font-bold whitespace-nowrap text-atraso-forte">● Atrasada {i.rotuloAtraso}</span>
+          : e.marcoZero ? <span className="shrink-0 text-[13px] font-bold text-slate-800">✓ OK marco zero</span>
           : e.entregueEm ? <span className="shrink-0 text-[13px] font-bold text-slate-800">✓ entregue {hora(e.entregueEm)}</span>
           : i.etapa ? <span className="shrink-0 text-[13px] font-bold text-marinho">no prazo</span> : null}
       </div>

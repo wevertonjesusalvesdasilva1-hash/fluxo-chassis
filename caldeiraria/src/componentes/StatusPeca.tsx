@@ -31,7 +31,7 @@ export function StatusPeca({ e, aoFechar }: { e: EstadoPeca; aoFechar: () => voi
       {/* resposta direta: onde está */}
       <div className={`mt-3 rounded-xl px-3 py-2.5 text-[15px] ${e.entregueEm ? 'bg-green-50 text-verde' : paradas.length ? 'bg-red-50 text-vermelho' : 'bg-[#FFC20E]/20 text-slate-900'}`}>
         {e.entregueEm ? (
-          <b>✓ Entregue em {dataHora(e.entregueEm)}</b>
+          <b>{e.marcoZero ? `✓ OK no marco zero (${dataHora(e.entregueEm)})` : `✓ Entregue em ${dataHora(e.entregueEm)}`}</b>
         ) : (
           <>
             <b>{paradas.length ? '⏸ Parada em ' : 'Agora em '}{e.proxima?.operacao ?? '—'}</b>
