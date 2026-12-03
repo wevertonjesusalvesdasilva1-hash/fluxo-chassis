@@ -1,6 +1,14 @@
 {
   "outputDirectory": "public",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path(.*)",
+      "has": [{ "type": "host", "value": "fluxo-chassis.vercel.app" }],
+      "destination": "https://producao-caldeiraria.vercel.app/:path",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     { "source": "/caldeiraria/((?!assets/).*)", "destination": "/caldeiraria/index.html" },
     { "source": "/((?!assets/|favicon.svg|docs|caldeiraria).*)", "destination": "/index.html" }
